@@ -493,38 +493,42 @@ impl Editor {
         let relative_row = row.saturating_sub(explorer_area.y + 1); // +1 for top border
         let content_height = explorer_area.height.saturating_sub(2) as usize;
         let open_editors = self.file_explorer_open_editors();
-        let open_editors_visible_count =
-            crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_visible_count(
-                content_height,
-                &open_editors,
-                &self.config.file_explorer,
-            );
-        let open_editors_section_height =
-            crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_section_height(
-                open_editors_visible_count,
-            );
-        let tree_top_offset = crate::view::ui::file_explorer::FileExplorerRenderer::tree_top_offset(
-            open_editors_visible_count,
+        let Some(explorer_view) = self.file_explorer() else {
+            return Ok(());
+        };
+        let layout = crate::view::ui::file_explorer::FileExplorerRenderer::section_layout(
+            content_height,
+            &open_editors,
+            &self.config.file_explorer,
+            explorer_view.open_editors_collapsed(),
         );
 
-        if (relative_row as usize) < open_editors_section_height {
-            if relative_row > 0 {
-                let editor_index = relative_row as usize - 1;
+        if (relative_row as usize) < layout.open_editors_section_height() {
+            if relative_row == 0 {
+                if let Some(explorer) = self.file_explorer_mut().as_mut() {
+                    explorer.toggle_open_editors_collapsed();
+                }
+            } else {
+                let editor_index = relative_row as usize - layout.open_editors_header_height;
                 if let Some(entry) = open_editors.get(editor_index) {
-                    self.focus_split(entry.split_id, entry.buffer_id);
-                    self.set_status_message(
-                        rust_i18n::t!("explorer.opened_file", name = &entry.label).to_string(),
-                    );
+                    if col == explorer_area.x + 1 {
+                        self.file_explorer_close_open_editor(entry.split_id, entry.buffer_id);
+                    } else {
+                        self.focus_split(entry.split_id, entry.buffer_id);
+                        self.set_status_message(
+                            rust_i18n::t!("explorer.opened_file", name = &entry.label).to_string(),
+                        );
+                    }
                 }
             }
             return Ok(());
         }
 
-        if (relative_row as usize) < tree_top_offset {
+        if (relative_row as usize) < layout.tree_top_offset || layout.tree_viewport_height == 0 {
             return Ok(());
         }
 
-        let relative_row = relative_row.saturating_sub(tree_top_offset as u16);
+        let relative_row = relative_row.saturating_sub(layout.tree_top_offset as u16);
 
         if let Some(explorer) = self.file_explorer_mut().as_mut() {
             let display_nodes = explorer.get_display_nodes();

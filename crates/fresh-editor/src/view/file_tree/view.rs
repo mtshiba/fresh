@@ -31,6 +31,8 @@ pub struct FileTreeView {
     /// Render single-child directory chains as a single row
     /// (`foo/bar/baz`). Mirrors VSCode's `explorer.compactFolders`.
     compact_directories: bool,
+    /// Whether the Open Editors section above the file tree is collapsed.
+    open_editors_collapsed: bool,
 }
 
 /// Sort mode for file tree entries
@@ -59,7 +61,16 @@ impl FileTreeView {
             viewport_height: 10, // Default, will be updated during rendering
             search: FileExplorerSearch::new(),
             compact_directories: true,
+            open_editors_collapsed: false,
         }
+    }
+
+    pub fn open_editors_collapsed(&self) -> bool {
+        self.open_editors_collapsed
+    }
+
+    pub fn toggle_open_editors_collapsed(&mut self) {
+        self.open_editors_collapsed = !self.open_editors_collapsed;
     }
 
     /// Toggle/set the compact-directory rendering mode.

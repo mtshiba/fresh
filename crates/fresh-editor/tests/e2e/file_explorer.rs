@@ -28,6 +28,39 @@ fn find_after_marker(screen: &str, marker: &str, needle: &str) -> Option<(u16, u
     Some((col as u16, row))
 }
 
+fn find_line_between_markers<'a>(
+    screen: &'a str,
+    start_marker: &str,
+    end_marker: &str,
+    needle: &str,
+) -> Option<(u16, &'a str)> {
+    let mut in_range = false;
+    for (row, line) in screen.lines().enumerate() {
+        if !in_range {
+            in_range = line.contains(start_marker);
+            continue;
+        }
+        if line.contains(end_marker) {
+            return None;
+        }
+        if line.contains(needle) {
+            return Some((row as u16, line));
+        }
+    }
+    None
+}
+
+fn find_between_markers(
+    screen: &str,
+    start_marker: &str,
+    end_marker: &str,
+    needle: &str,
+) -> Option<(u16, u16)> {
+    let (row, line) = find_line_between_markers(screen, start_marker, end_marker, needle)?;
+    let col = line.find(needle)?;
+    Some((col as u16, row))
+}
+
 fn split_vertically(harness: &mut EditorTestHarness) {
     harness
         .send_key(KeyCode::Char('p'), KeyModifiers::CONTROL)
@@ -97,6 +130,11 @@ fn test_file_explorer_open_editors_pane_tab_order_and_click() {
     let config = Config::default();
     let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
     let project_root = harness.project_dir().unwrap();
+    let root_name = project_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
     let alpha = project_root.join("alpha.txt");
     let beta = project_root.join("beta.txt");
     fs::write(&alpha, "ALPHA-OPEN-EDITOR\n").unwrap();
@@ -121,17 +159,17 @@ fn test_file_explorer_open_editors_pane_tab_order_and_click() {
         beta_row < alpha_row,
         "tab_order should keep beta before alpha after opening beta then alpha:\n{screen}"
     );
-    let (_, files_row) = find_after_marker(&screen, "OPEN EDITORS", "FILES")
-        .unwrap_or_else(|| panic!("file tree section header should separate the tree:\n{screen}"));
+    let (_, root_row) = find_after_marker(&screen, "OPEN EDITORS", &root_name)
+        .unwrap_or_else(|| panic!("root directory row should follow Open Editors:\n{screen}"));
     assert!(
-        alpha_row < files_row,
-        "file tree section header should come after all visible Open Editors rows:\n{screen}"
+        alpha_row < root_row,
+        "root directory row should come after all visible Open Editors rows:\n{screen}"
     );
-    let (_, tree_beta_row) = find_after_marker(&screen, "FILES", "beta.txt")
+    let (_, tree_beta_row) = find_after_marker(&screen, &root_name, "beta.txt")
         .unwrap_or_else(|| panic!("beta.txt should still appear in the file tree:\n{screen}"));
     assert!(
-        files_row < tree_beta_row,
-        "file tree rows should start after the FILES section header:\n{screen}"
+        root_row < tree_beta_row,
+        "file tree rows should start after the root directory row:\n{screen}"
     );
 
     let (beta_col, beta_row) = find_after_marker(&screen, "OPEN EDITORS", "beta.txt")
@@ -144,6 +182,160 @@ fn test_file_explorer_open_editors_pane_tab_order_and_click() {
     assert!(
         screen.contains("BETA-OPEN-EDITOR"),
         "clicking beta.txt in Open Editors should switch the active buffer:\n{screen}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_sections_can_collapse_independently() {
+    let config = Config::default();
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let root_name = project_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    fs::write(&alpha, "ALPHA-OPEN-EDITOR\n").unwrap();
+    fs::write(&beta, "BETA-FILE-TREE\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.wait_for_file_explorer_item("beta.txt").unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (open_header_row, open_header_col) = find_screen_cell(&harness, "OPEN EDITORS");
+    let (_, root_row) = find_after_marker(&screen, "OPEN EDITORS", &root_name)
+        .unwrap_or_else(|| panic!("root directory row should be visible:\n{screen}"));
+    assert!(
+        root_row > open_header_row + 1,
+        "Open Editors should start expanded with rows before the file tree:\n{screen}"
+    );
+
+    harness
+        .mouse_click(open_header_col, open_header_row)
+        .unwrap();
+    harness.render().unwrap();
+    let screen = harness.screen_to_string();
+    let (open_header_row, open_header_col) = find_screen_cell(&harness, "OPEN EDITORS");
+    let (_, root_row) = find_after_marker(&screen, "OPEN EDITORS", &root_name)
+        .unwrap_or_else(|| panic!("root directory row should remain visible:\n{screen}"));
+    assert_eq!(
+        root_row,
+        open_header_row + 1,
+        "Collapsing Open Editors should hide only its editor rows:\n{screen}"
+    );
+    assert!(
+        find_after_marker(&screen, &root_name, "beta.txt").is_some(),
+        "File tree should remain visible when Open Editors is collapsed:\n{screen}"
+    );
+
+    harness
+        .mouse_click(open_header_col, open_header_row)
+        .unwrap();
+    harness.render().unwrap();
+    let screen = harness.screen_to_string();
+    let (_, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("alpha Open Editors row should be visible again:\n{screen}"));
+    let (root_col, root_row) = find_after_marker(&screen, "OPEN EDITORS", &root_name)
+        .unwrap_or_else(|| panic!("root directory row should be visible:\n{screen}"));
+    assert!(
+        alpha_row < root_row,
+        "Re-expanding Open Editors should restore rows above the file tree:\n{screen}"
+    );
+
+    let root_id = harness
+        .editor()
+        .file_explorer()
+        .expect("file explorer should be loaded")
+        .tree()
+        .root_id();
+    harness
+        .editor_mut()
+        .file_explorer_mut()
+        .expect("file explorer should be loaded")
+        .set_selected(Some(root_id));
+
+    harness.mouse_click(root_col, root_row).unwrap();
+    harness.render().unwrap();
+    let screen = harness.screen_to_string();
+    let (_, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("Open Editors rows should remain visible:\n{screen}"));
+    let (_, root_row) = find_after_marker(&screen, "OPEN EDITORS", &root_name)
+        .unwrap_or_else(|| panic!("root directory row should remain visible:\n{screen}"));
+    assert!(
+        alpha_row < root_row,
+        "Collapsing the root directory should not collapse Open Editors:\n{screen}"
+    );
+    assert!(
+        find_after_marker(&screen, &root_name, "beta.txt").is_none(),
+        "Collapsing the root directory should hide child file tree rows:\n{screen}"
+    );
+
+    harness
+        .send_key(KeyCode::Enter, KeyModifiers::NONE)
+        .unwrap();
+    harness.render().unwrap();
+    let screen = harness.screen_to_string();
+    assert!(
+        find_after_marker(&screen, &root_name, "beta.txt").is_some(),
+        "Re-expanding the root directory should restore the normal file tree:\n{screen}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_close_button_closes_entry() {
+    let config = Config::default();
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let root_name = project_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    fs::write(&alpha, "ALPHA-STAYS-OPEN\n").unwrap();
+    fs::write(&beta, "BETA-TO-CLOSE\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.open_file(&beta).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.wait_for_file_explorer_item("beta.txt").unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (beta_row, beta_line) =
+        find_line_between_markers(&screen, "OPEN EDITORS", &root_name, "beta.txt")
+            .unwrap_or_else(|| panic!("beta.txt should appear in Open Editors:\n{screen}"));
+    let close_byte_col = beta_line
+        .find('×')
+        .unwrap_or_else(|| panic!("Open Editors row should expose a close button:\n{beta_line}"));
+    let close_col = beta_line[..close_byte_col].chars().count() as u16;
+
+    harness.mouse_click(close_col, beta_row).unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "alpha.txt").is_some(),
+        "Closing beta should leave alpha in Open Editors:\n{screen}"
+    );
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "beta.txt").is_none(),
+        "Closing beta should remove only beta from Open Editors:\n{screen}"
+    );
+    assert!(
+        find_after_marker(&screen, &root_name, "beta.txt").is_some(),
+        "Closing an Open Editors entry should not remove the file tree row:\n{screen}"
+    );
+    assert!(
+        !screen.contains("BETA-TO-CLOSE"),
+        "Closing beta should remove its editor content from view:\n{screen}"
     );
 }
 

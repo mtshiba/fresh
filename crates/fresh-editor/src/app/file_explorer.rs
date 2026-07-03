@@ -156,6 +156,17 @@ impl Editor {
         self.active_window_mut().init_file_explorer();
     }
 
+    pub(crate) fn file_explorer_close_open_editor(
+        &mut self,
+        split_id: LeafId,
+        buffer_id: BufferId,
+    ) {
+        let closed_without_prompt = self.close_tab_in_split(buffer_id, split_id);
+        if closed_without_prompt && self.file_explorer_visible() {
+            self.take_focus_for_file_explorer();
+        }
+    }
+
     pub fn file_explorer_navigate_up(&mut self) {
         if let Some(explorer) = self.file_explorer_mut() {
             explorer.select_prev_match();

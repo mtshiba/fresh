@@ -194,6 +194,7 @@ impl EntryDialogState {
             nullable: false,
             is_null: false,
             section: None,
+            order: None,
             is_section_start: false,
             style: ItemBoxStyle::default(),
             dual_list_sibling: None,

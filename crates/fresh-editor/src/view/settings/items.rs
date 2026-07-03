@@ -327,6 +327,9 @@ pub struct SettingItem {
     pub is_null: bool,
     /// Section/group within the category (from x-section)
     pub section: Option<String>,
+    /// Sort order override from schema. Values below the default slot sort
+    /// before unordered settings; larger values sort after them.
+    pub order: Option<i32>,
     /// Whether this item is the first in its section (for rendering section headers)
     pub is_section_start: bool,
     /// Visual style (card border thickness, padding, etc.) for this item.
@@ -891,8 +894,18 @@ fn build_page(category: &SettingCategory, ctx: &BuildContext) -> SettingsPage {
         .flat_map(|s| expand_or_build(s, ctx))
         .collect();
 
-    // Sort items: by section first (None comes last), then alphabetically by name
+    // Sort items by explicit order first. Unordered settings occupy a middle
+    // slot so schema authors can place a section before or after the normal
+    // category body instead of every section automatically jumping to the top.
+    const DEFAULT_SETTING_ORDER: i32 = 1000;
     items.sort_by(|a, b| match (&a.section, &b.section) {
+        _ if a.order.unwrap_or(DEFAULT_SETTING_ORDER)
+            != b.order.unwrap_or(DEFAULT_SETTING_ORDER) =>
+        {
+            a.order
+                .unwrap_or(DEFAULT_SETTING_ORDER)
+                .cmp(&b.order.unwrap_or(DEFAULT_SETTING_ORDER))
+        }
         (Some(sec_a), Some(sec_b)) => sec_a.cmp(sec_b).then_with(|| a.name.cmp(&b.name)),
         (Some(_), None) => std::cmp::Ordering::Less,
         (None, Some(_)) => std::cmp::Ordering::Greater,
@@ -1241,6 +1254,7 @@ pub fn build_item(schema: &SettingSchema, ctx: &BuildContext) -> SettingItem {
         nullable: schema.nullable,
         is_null,
         section: schema.section.clone(),
+        order: schema.order,
         is_section_start: false, // Set later in build_page after sorting
         style: ItemBoxStyle::default(),
         dual_list_sibling: schema.dual_list_sibling.clone(),
@@ -1485,6 +1499,7 @@ pub fn build_item_from_value(
         nullable: schema.nullable,
         is_null,
         section: schema.section.clone(),
+        order: schema.order,
         is_section_start: false, // Not used in dialogs
         style: ItemBoxStyle::default(),
         dual_list_sibling: schema.dual_list_sibling.clone(),
@@ -1786,6 +1801,21 @@ mod tests {
             .find(|item| item.path == "/file_explorer/open_editors/max_visible")
             .expect("Open Editors max visible setting should exist");
         assert!(matches!(max_visible.control, SettingControl::Number(_)));
+
+        let first_open_editors_index = file_explorer
+            .items
+            .iter()
+            .position(|item| item.section.as_deref() == Some("Open Editors"))
+            .expect("Open Editors section should exist");
+        let existing_file_explorer_item_index = file_explorer
+            .items
+            .iter()
+            .position(|item| item.path == "/file_explorer/auto_open_on_last_buffer_close")
+            .expect("existing File Explorer setting should exist");
+        assert!(
+            existing_file_explorer_item_index < first_open_editors_index,
+            "Open Editors should not push existing File Explorer settings below the fold"
+        );
     }
 
     #[test]

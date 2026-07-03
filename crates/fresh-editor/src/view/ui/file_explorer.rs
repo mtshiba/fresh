@@ -34,6 +34,20 @@ pub struct ExplorerDecorations<'a> {
 
 pub struct FileExplorerRenderer;
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FileExplorerSectionLayout {
+    pub open_editors_header_height: usize,
+    pub open_editors_visible_count: usize,
+    pub tree_top_offset: usize,
+    pub tree_viewport_height: usize,
+}
+
+impl FileExplorerSectionLayout {
+    pub(crate) fn open_editors_section_height(self) -> usize {
+        self.open_editors_header_height + self.open_editors_visible_count
+    }
+}
+
 /// One row in the optional Open Editors section above the file tree.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,12 +116,17 @@ impl FileExplorerRenderer {
         draw: bool,
     ) {
         let content_height = area.height.saturating_sub(2) as usize;
-        let open_editors_visible_count =
-            Self::open_editors_visible_count(content_height, open_editors, config);
-        let tree_top_offset = Self::tree_top_offset(open_editors_visible_count);
+        let layout = Self::section_layout(
+            content_height,
+            open_editors,
+            config,
+            view.open_editors_collapsed(),
+        );
+        let open_editors_visible_count = layout.open_editors_visible_count;
+        let tree_top_offset = layout.tree_top_offset;
         // Viewport height drives scrolling math AND the web projection's visible
         // window, so it must be set on every render regardless of `draw`.
-        let viewport_height_pre = content_height.saturating_sub(tree_top_offset);
+        let viewport_height_pre = layout.tree_viewport_height;
         view.set_viewport_height(viewport_height_pre);
         if !draw {
             return;
@@ -156,21 +175,23 @@ impl FileExplorerRenderer {
 
         // Create list items for the Open Editors section and visible tree nodes.
         let mut items: Vec<ListItem> = Vec::with_capacity(tree_top_offset + visible_items.len());
-        if open_editors_visible_count > 0 {
-            items.push(Self::render_open_editors_header(theme));
+        if layout.open_editors_header_height > 0 {
+            items.push(Self::render_open_editors_header(
+                theme,
+                view.open_editors_collapsed(),
+                tree_indicator_collapsed,
+                tree_indicator_expanded,
+            ));
             items.extend(
                 open_editors
                     .iter()
                     .take(open_editors_visible_count)
                     .map(|entry| Self::render_open_editor(entry, config, theme)),
             );
-            items.push(Self::render_file_tree_header(theme));
         }
-        items.extend(
-            visible_items
-                .iter()
-                .enumerate()
-                .map(|(viewport_idx, &(node_id, indent))| {
+        if layout.tree_viewport_height > 0 {
+            items.extend(visible_items.iter().enumerate().map(
+                |(viewport_idx, &(node_id, indent))| {
                     let actual_idx = scroll_offset + viewport_idx;
                     let is_selected = selected_index == Some(actual_idx);
                     let is_multi_selected = multi_selection.contains(&node_id);
@@ -195,8 +216,9 @@ impl FileExplorerRenderer {
                         tree_indicator_collapsed,
                         tree_indicator_expanded,
                     )
-                }),
-        );
+                },
+            ));
+        }
 
         // Build the title with keybinding and optional remote host
         let keybinding_suffix = keybinding_resolver
@@ -308,7 +330,7 @@ impl FileExplorerRenderer {
             .enumerate()
         {
             if entry.active {
-                let row = area.y + 2 + idx as u16;
+                let row = area.y + 1 + layout.open_editors_header_height as u16 + idx as u16;
                 let inner_x = area.x + 1;
                 let inner_w = area.width.saturating_sub(2);
                 rec.run(
@@ -357,51 +379,76 @@ impl FileExplorerRenderer {
         }
     }
 
-    pub(crate) fn open_editors_visible_count(
+    pub(crate) fn section_layout(
         content_height: usize,
         open_editors: &[OpenEditorEntry],
         config: &crate::config::FileExplorerConfig,
-    ) -> usize {
-        if !config.open_editors.enabled || open_editors.is_empty() || content_height < 2 {
-            return 0;
-        }
+        open_editors_collapsed: bool,
+    ) -> FileExplorerSectionLayout {
+        let open_editors_present =
+            config.open_editors.enabled && !open_editors.is_empty() && content_height >= 3;
+        let open_editors_header_height = usize::from(open_editors_present);
         let configured_limit = config.open_editors.max_visible;
         let limit = if configured_limit == 0 {
             open_editors.len()
         } else {
             configured_limit.min(open_editors.len())
         };
-        limit.min(content_height.saturating_sub(2))
-    }
-
-    pub(crate) fn open_editors_section_height(open_editors_visible_count: usize) -> usize {
-        if open_editors_visible_count > 0 {
-            open_editors_visible_count + 1
+        let max_open_editor_rows = content_height.saturating_sub(open_editors_header_height + 1);
+        let open_editors_visible_count = if open_editors_present && !open_editors_collapsed {
+            limit.min(max_open_editor_rows)
         } else {
             0
+        };
+        let tree_top_offset = open_editors_header_height + open_editors_visible_count;
+        let tree_viewport_height = content_height.saturating_sub(tree_top_offset);
+        FileExplorerSectionLayout {
+            open_editors_header_height,
+            open_editors_visible_count,
+            tree_top_offset,
+            tree_viewport_height,
         }
     }
 
-    pub(crate) fn tree_top_offset(open_editors_visible_count: usize) -> usize {
-        Self::open_editors_section_height(open_editors_visible_count)
-            + usize::from(open_editors_visible_count > 0)
+    fn render_open_editors_header(
+        theme: &Theme,
+        collapsed: bool,
+        tree_indicator_collapsed: &str,
+        tree_indicator_expanded: &str,
+    ) -> ListItem<'static> {
+        Self::render_section_header(
+            "OPEN EDITORS",
+            theme,
+            collapsed,
+            tree_indicator_collapsed,
+            tree_indicator_expanded,
+        )
     }
 
-    fn render_open_editors_header(theme: &Theme) -> ListItem<'static> {
-        Self::render_section_header("OPEN EDITORS", theme)
-    }
-
-    fn render_file_tree_header(theme: &Theme) -> ListItem<'static> {
-        Self::render_section_header("FILES", theme)
-    }
-
-    fn render_section_header(label: &'static str, theme: &Theme) -> ListItem<'static> {
-        ListItem::new(Line::from(vec![Span::styled(
-            label,
-            Style::default()
-                .fg(theme.line_number_fg)
-                .add_modifier(Modifier::BOLD),
-        )]))
+    fn render_section_header(
+        label: &'static str,
+        theme: &Theme,
+        collapsed: bool,
+        tree_indicator_collapsed: &str,
+        tree_indicator_expanded: &str,
+    ) -> ListItem<'static> {
+        let indicator = if collapsed {
+            tree_indicator_collapsed
+        } else {
+            tree_indicator_expanded
+        };
+        ListItem::new(Line::from(vec![
+            Span::styled(
+                format!("{} ", indicator),
+                Style::default().fg(theme.diagnostic_warning_fg),
+            ),
+            Span::styled(
+                label,
+                Style::default()
+                    .fg(theme.line_number_fg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]))
         .style(Style::default().bg(theme.current_line_bg))
     }
 
@@ -411,7 +458,12 @@ impl FileExplorerRenderer {
         theme: &Theme,
     ) -> ListItem<'static> {
         let mut spans = Vec::new();
-        spans.push(Span::raw("  "));
+        let close_style = if entry.active {
+            Style::default().fg(theme.editor_fg)
+        } else {
+            Style::default().fg(theme.line_number_fg)
+        };
+        spans.push(Span::styled("× ", close_style));
 
         if config.open_editors.show_modified_marker {
             let marker = if entry.modified { "* " } else { "  " };
@@ -790,8 +842,10 @@ impl FileExplorerRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::FileExplorerConfig;
     use crate::model::filesystem::StdFileSystem;
     use crate::services::fs::FsManager;
+    use fresh_core::SplitId;
     use std::collections::{HashMap, HashSet};
     use std::fs as std_fs;
     use std::sync::Arc;
@@ -853,6 +907,58 @@ mod tests {
             ">",
             "▼",
         )
+    }
+
+    fn open_editor_entry() -> OpenEditorEntry {
+        OpenEditorEntry {
+            split_id: LeafId(SplitId(1)),
+            buffer_id: BufferId(1),
+            label: "alpha.txt".to_string(),
+            detail: String::new(),
+            modified: false,
+            active: true,
+            preview: false,
+        }
+    }
+
+    #[test]
+    fn section_layout_collapses_only_visible_sections() {
+        let config = FileExplorerConfig::default();
+        let entries = vec![open_editor_entry()];
+
+        let expanded = FileExplorerRenderer::section_layout(10, &entries, &config, false);
+        assert_eq!(expanded.open_editors_header_height, 1);
+        assert_eq!(expanded.open_editors_visible_count, 1);
+        assert_eq!(expanded.tree_top_offset, 2);
+        assert_eq!(expanded.tree_viewport_height, 8);
+
+        let many_entries: Vec<_> = (0..8)
+            .map(|index| {
+                let mut entry = open_editor_entry();
+                entry.buffer_id = BufferId(index + 1);
+                entry.label = format!("file-{index}.txt");
+                entry
+            })
+            .collect();
+        let crowded = FileExplorerRenderer::section_layout(5, &many_entries, &config, false);
+        assert_eq!(crowded.open_editors_visible_count, 3);
+        assert_eq!(crowded.tree_top_offset, 4);
+        assert_eq!(crowded.tree_viewport_height, 1);
+
+        let open_collapsed = FileExplorerRenderer::section_layout(10, &entries, &config, true);
+        assert_eq!(open_collapsed.open_editors_visible_count, 0);
+        assert_eq!(open_collapsed.tree_top_offset, 1);
+        assert_eq!(open_collapsed.tree_viewport_height, 9);
+
+        let mut disabled = FileExplorerConfig::default();
+        disabled.open_editors.enabled = false;
+        let hidden_headers = FileExplorerRenderer::section_layout(10, &entries, &disabled, true);
+        assert_eq!(hidden_headers.tree_top_offset, 0);
+        assert_eq!(hidden_headers.tree_viewport_height, 10);
+
+        let short_sidebar = FileExplorerRenderer::section_layout(2, &entries, &config, false);
+        assert_eq!(short_sidebar.tree_top_offset, 0);
+        assert_eq!(short_sidebar.tree_viewport_height, 2);
     }
 
     #[tokio::test]

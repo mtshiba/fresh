@@ -1490,10 +1490,9 @@ fn test_settings_file_explorer_width_shows_percent_suffix() {
     // Switch to the settings panel.
     harness.send_key(KeyCode::Tab, KeyModifiers::NONE).unwrap();
     harness.render().unwrap();
-    // File Explorer items start with the Open Editors section:
-    // Enabled, Max Visible, Show Modified Marker, Show Paths,
-    // Show Preview Marker, Sort Order, then the unsectioned items ending in Width.
-    for _ in 0..17 {
+    // Existing File Explorer settings stay first; Open Editors is a trailing
+    // section so it does not push the existing controls below the fold.
+    for _ in 0..11 {
         harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
     }
     harness.render().unwrap();
@@ -1515,6 +1514,22 @@ fn test_settings_file_explorer_open_editors_uses_native_controls() {
 
     let screen = harness.screen_to_string();
     assert!(
+        screen.contains("Auto Open On Last Buffer Close"),
+        "Existing File Explorer settings should remain visible before Open Editors:\n{screen}"
+    );
+    assert!(
+        !screen.contains("Open Editors"),
+        "Open Editors should not push existing File Explorer settings below the fold:\n{screen}"
+    );
+
+    harness.send_key(KeyCode::Tab, KeyModifiers::NONE).unwrap();
+    for _ in 0..12 {
+        harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
+    }
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    assert!(
         screen.contains("Open Editors"),
         "Open Editors section should be visible:\n{screen}"
     );
@@ -1522,6 +1537,18 @@ fn test_settings_file_explorer_open_editors_uses_native_controls() {
         screen.contains("Enabled"),
         "Open Editors enabled toggle should be rendered as a native control:\n{screen}"
     );
+    assert!(
+        !screen.contains("\"enabled\"")
+            && !screen.contains("\"sort_order\"")
+            && !screen.contains("\"max_visible\""),
+        "Open Editors should not be rendered as raw JSON:\n{screen}"
+    );
+
+    for _ in 0..5 {
+        harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
+    }
+    harness.render().unwrap();
+    let screen = harness.screen_to_string();
     assert!(
         screen.contains("Sort Order"),
         "Open Editors sort order dropdown should be rendered as a native control:\n{screen}"
@@ -1570,10 +1597,9 @@ fn test_settings_file_explorer_width_applies_live() {
         harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
     }
     harness.send_key(KeyCode::Tab, KeyModifiers::NONE).unwrap();
-    // File Explorer items start with the Open Editors section:
-    // Enabled, Max Visible, Show Modified Marker, Show Paths,
-    // Show Preview Marker, Sort Order, then the unsectioned items ending in Width.
-    for _ in 0..17 {
+    // Existing File Explorer items come first; Width is the last one before
+    // the trailing Open Editors section.
+    for _ in 0..11 {
         harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
     }
     harness.render().unwrap();
@@ -1680,11 +1706,8 @@ fn test_settings_file_explorer_toggles_propagate_to_runtime() {
     harness.send_key(KeyCode::Tab, KeyModifiers::NONE).unwrap();
     harness.render().unwrap();
 
-    // File Explorer items start with the Open Editors section:
-    // Enabled, Max Visible, Show Modified Marker, Show Paths,
-    // Show Preview Marker, Sort Order, then the unsectioned items.
-    // Land on Show Gitignored and toggle.
-    for _ in 0..12 {
+    // Existing File Explorer items come first. Land on Show Gitignored and toggle.
+    for _ in 0..6 {
         harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
     }
     harness

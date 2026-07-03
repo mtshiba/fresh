@@ -589,6 +589,8 @@ pub struct FileRow {
 pub struct FileExplorerView {
     pub rect: RectView,
     pub title: String,
+    pub open_editors_header_visible: bool,
+    pub open_editors_collapsed: bool,
     pub open_editors: Vec<OpenEditorEntry>,
     pub open_editors_show_modified_marker: bool,
     pub open_editors_show_preview_marker: bool,
@@ -682,15 +684,25 @@ impl Editor {
         })
     }
 
-    pub(crate) fn file_explorer_tree_top_offset(&self, content_height: usize) -> usize {
+    pub(crate) fn file_explorer_section_layout(
+        &self,
+        content_height: usize,
+    ) -> crate::view::ui::file_explorer::FileExplorerSectionLayout {
         let entries = self.file_explorer_open_editors();
-        let visible =
-            crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_visible_count(
+        let Some(view) = self.file_explorer() else {
+            return crate::view::ui::file_explorer::FileExplorerRenderer::section_layout(
                 content_height,
                 &entries,
                 &self.config().file_explorer,
+                false,
             );
-        crate::view::ui::file_explorer::FileExplorerRenderer::tree_top_offset(visible)
+        };
+        crate::view::ui::file_explorer::FileExplorerRenderer::section_layout(
+            content_height,
+            &entries,
+            &self.config().file_explorer,
+            view.open_editors_collapsed(),
+        )
     }
 
     /// Semantic file-explorer sidebar: the flattened visible tree rows (the same
@@ -720,24 +732,31 @@ impl Editor {
             .unwrap_or_default();
         let mut open_editors = self.file_explorer_open_editors();
         let open_editors_config = &self.config().file_explorer.open_editors;
-        let visible_open_editors =
-            crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_visible_count(
-                rect.height.saturating_sub(2) as usize,
-                &open_editors,
-                &self.config().file_explorer,
-            );
-        open_editors.truncate(visible_open_editors);
+        let layout = crate::view::ui::file_explorer::FileExplorerRenderer::section_layout(
+            rect.height.saturating_sub(2) as usize,
+            &open_editors,
+            &self.config().file_explorer,
+            view.open_editors_collapsed(),
+        );
+        open_editors.truncate(layout.open_editors_visible_count);
         Some(FileExplorerView {
             rect: RectView::from(rect),
             title,
+            open_editors_header_visible: layout.open_editors_header_height > 0,
+            open_editors_collapsed: layout.open_editors_header_height > 0
+                && view.open_editors_collapsed(),
             open_editors,
             open_editors_show_modified_marker: open_editors_config.show_modified_marker,
             open_editors_show_preview_marker: open_editors_config.show_preview_marker,
             open_editors_show_paths: open_editors_config.show_paths,
             scroll_offset: view.get_scroll_offset(),
-            viewport_height: view.viewport_height,
+            viewport_height: layout.tree_viewport_height,
             selected: view.get_selected_index(),
-            rows,
+            rows: if layout.tree_viewport_height == 0 {
+                Vec::new()
+            } else {
+                rows
+            },
         })
     }
 }

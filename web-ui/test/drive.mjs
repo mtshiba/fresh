@@ -26,6 +26,9 @@ const errs = []; page.on('pageerror', e => errs.push(String(e))); page.on('conso
 let stateReqs = 0; page.on('request', r => { if (r.url().endsWith('/state')) stateReqs++; });
 await page.goto(URL, { waitUntil: 'networkidle' });
 await page.waitForFunction(() => window.fresh && window.fresh.scene && window.fresh.scene.regions.panes.length > 0);
+await page.evaluate(() => { showErr('load failed: synthetic'); applyScene(window.fresh.scene); });
+check('successful scene application clears stale load errors',
+  await page.locator('#err').evaluate(el => getComputedStyle(el).display === 'none' && el.textContent === ''));
 await page.keyboard.press('Escape'); await page.waitForTimeout(150); // close any menu left open in the live editor
 await page.screenshot({ path: `${SHOTS}/20-real-pipeline.png` });
 
@@ -108,16 +111,31 @@ check('file explorer is a native tree in the scene', !!(fx.regions.fileExplorer 
 check('explorer rendered as native .fx-row', (await page.locator('.fileexplorer .fx-row').count()) >= 1);
 check('NO svg/cells inside the explorer', (await page.locator('.fileexplorer svg').count()) === 0);
 if ((fx.regions.fileExplorer.openEditors || []).length) {
-  check('explorer separates Open Editors from the file tree',
-    (await page.locator('.fileexplorer .fx-section-title', { hasText: 'FILES' }).count()) >= 1);
-  const filesBg = await page.locator('.fileexplorer .fx-section-title', { hasText: 'FILES' })
-    .first()
-    .evaluate(el => getComputedStyle(el).backgroundColor);
-  const listBg = await page.locator('.fileexplorer .fx-list')
-    .evaluate(el => getComputedStyle(el).backgroundColor);
-  check('file tree section header has a distinct background',
-    filesBg !== listBg,
-    'FILES bg=' + filesBg + ' list bg=' + listBg);
+  check('explorer does not render a redundant FILES section header',
+    (await page.locator('.fileexplorer .fx-section-title', { hasText: 'FILES' }).count()) === 0);
+  const firstTreeRowText = await page.locator('.fileexplorer .fx-row:not(.open-editor)').first().textContent();
+  check('explorer keeps the original root row under Open Editors',
+    !!firstTreeRowText && firstTreeRowText.includes(fx.regions.fileExplorer.title),
+    'root row=' + firstTreeRowText + ' title=' + fx.regions.fileExplorer.title);
+  check('Open Editors rows expose close buttons',
+    (await page.locator('.fileexplorer .fx-row.open-editor .fx-close').count()) >= fx.regions.fileExplorer.openEditors.length);
+  await page.locator('.fileexplorer .fx-row.open-editor .fx-name').first().click();
+  await page.waitForTimeout(200);
+  check('active Open Editors close button uses focused row color',
+    await page.locator('.fileexplorer .fx-row.open-editor.active .fx-close').first()
+      .evaluate(el => getComputedStyle(el).color === getComputedStyle(el.closest('.fx-row').querySelector('.fx-name')).color));
+  const openHeader = page.locator('.fileexplorer .fx-section-title', { hasText: 'OPEN EDITORS' }).first();
+  await openHeader.click();
+  await page.waitForTimeout(200);
+  const fxOpenCollapsed = await scene(page);
+  check('Open Editors header toggles only the Open Editors section',
+    fxOpenCollapsed.regions.fileExplorer?.openEditorsCollapsed === true &&
+    (await page.locator('.fileexplorer .fx-row.open-editor').count()) === 0 &&
+    (await page.locator('.fileexplorer .fx-row:not(.open-editor)').count()) > 0,
+    'openEditorsCollapsed=' + fxOpenCollapsed.regions.fileExplorer?.openEditorsCollapsed +
+    ' treeRows=' + (await page.locator('.fileexplorer .fx-row:not(.open-editor)').count()));
+  await page.locator('.fileexplorer .fx-section-title', { hasText: 'OPEN EDITORS' }).first().click();
+  await page.waitForTimeout(200);
   if (fx.regions.fileExplorer.rows.length > 1) {
     const expectedSelected = (fx.regions.fileExplorer.scrollOffset || 0) + 1;
     await page.locator('.fileexplorer .fx-row:not(.open-editor)').nth(1).click();

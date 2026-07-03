@@ -1195,34 +1195,40 @@
         "enabled": {
           "description": "Show a VSCode-style Open Editors section above the file tree.\nDefault: true",
           "type": "boolean",
-          "default": true
+          "default": true,
+          "x-order": 2000
         },
         "sort_order": {
           "description": "How to sort the open editors list.\nDefault: tab_order",
           "$ref": "#/$defs/FileExplorerOpenEditorsSortOrder",
-          "default": "tab_order"
+          "default": "tab_order",
+          "x-order": 2005
         },
         "max_visible": {
           "description": "Maximum number of editor rows to show. `0` means no explicit limit\nbeyond the available file-explorer height.\nDefault: 0",
           "type": "integer",
           "format": "uint",
           "minimum": 0,
-          "default": 0
+          "default": 0,
+          "x-order": 2001
         },
         "show_modified_marker": {
           "description": "Show a marker next to editors with unsaved changes.\nDefault: true",
           "type": "boolean",
-          "default": true
+          "default": true,
+          "x-order": 2002
         },
         "show_preview_marker": {
           "description": "Show a marker for the current preview tab.\nDefault: true",
           "type": "boolean",
-          "default": true
+          "default": true,
+          "x-order": 2003
         },
         "show_paths": {
           "description": "Show parent paths after editor names when space allows.\nDefault: false",
           "type": "boolean",
-          "default": false
+          "default": false,
+          "x-order": 2004
         }
       }
     },

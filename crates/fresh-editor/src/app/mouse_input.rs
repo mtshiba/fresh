@@ -1146,10 +1146,11 @@ impl Editor {
                 // Determine which item is at this row
                 if let Some(explorer) = self.file_explorer().as_ref() {
                     let content_height = explorer_area.height.saturating_sub(2) as usize;
-                    let tree_top_offset = self.file_explorer_tree_top_offset(content_height);
+                    let layout = self.file_explorer_section_layout(content_height);
                     let relative_row_raw = row.saturating_sub(content_start_y) as usize;
-                    if relative_row_raw >= tree_top_offset {
-                        let relative_row = relative_row_raw - tree_top_offset;
+                    if relative_row_raw >= layout.tree_top_offset && layout.tree_viewport_height > 0
+                    {
+                        let relative_row = relative_row_raw - layout.tree_top_offset;
                         let scroll_offset = explorer.get_scroll_offset();
                         let item_index = relative_row + scroll_offset;
                         let display_nodes = explorer.get_display_nodes();
@@ -1367,34 +1368,43 @@ impl Editor {
                 let relative_row = row.saturating_sub(explorer_area.y + 1);
                 let content_height = explorer_area.height.saturating_sub(2) as usize;
                 let open_editors = self.file_explorer_open_editors();
-                let open_editors_visible_count =
-                    crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_visible_count(
-                        content_height,
-                        &open_editors,
-                        &self.config.file_explorer,
-                    );
-                let open_editors_section_height =
-                    crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_section_height(
-                        open_editors_visible_count,
-                    );
-                let tree_top_offset =
-                    crate::view::ui::file_explorer::FileExplorerRenderer::tree_top_offset(
-                        open_editors_visible_count,
-                    );
-                if (relative_row as usize) < open_editors_section_height {
-                    if relative_row > 0 {
-                        let editor_index = relative_row as usize - 1;
+                let Some(explorer_view) = self.file_explorer() else {
+                    return Ok(());
+                };
+                let layout = crate::view::ui::file_explorer::FileExplorerRenderer::section_layout(
+                    content_height,
+                    &open_editors,
+                    &self.config.file_explorer,
+                    explorer_view.open_editors_collapsed(),
+                );
+                if (relative_row as usize) < layout.open_editors_section_height() {
+                    if relative_row == 0 {
+                        if let Some(explorer) = self.file_explorer_mut().as_mut() {
+                            explorer.toggle_open_editors_collapsed();
+                        }
+                    } else {
+                        let editor_index =
+                            relative_row as usize - layout.open_editors_header_height;
                         if let Some(entry) = open_editors.get(editor_index) {
-                            self.focus_split(entry.split_id, entry.buffer_id);
-                            self.set_status_message(
-                                rust_i18n::t!("explorer.opened_file", name = &entry.label)
-                                    .to_string(),
-                            );
+                            if col == explorer_area.x + 1 {
+                                self.file_explorer_close_open_editor(
+                                    entry.split_id,
+                                    entry.buffer_id,
+                                );
+                            } else {
+                                self.focus_split(entry.split_id, entry.buffer_id);
+                                self.set_status_message(
+                                    rust_i18n::t!("explorer.opened_file", name = &entry.label)
+                                        .to_string(),
+                                );
+                            }
                         }
                     }
                     return Ok(());
                 }
-                if (relative_row as usize) < tree_top_offset {
+                if (relative_row as usize) < layout.tree_top_offset
+                    || layout.tree_viewport_height == 0
+                {
                     return Ok(());
                 }
                 // Open file and focus editor (via file_explorer_open_file which calls focus_editor)
@@ -3379,13 +3389,15 @@ impl Editor {
             {
                 let relative_row = row.saturating_sub(explorer_area.y + 1);
                 let content_height = explorer_area.height.saturating_sub(2) as usize;
-                let tree_top_offset = self.file_explorer_tree_top_offset(content_height);
-                if (relative_row as usize) < tree_top_offset {
+                let layout = self.file_explorer_section_layout(content_height);
+                if (relative_row as usize) < layout.tree_top_offset
+                    || layout.tree_viewport_height == 0
+                {
                     self.active_window_mut().tab_context_menu = None;
                     self.active_window_mut().file_explorer_context_menu = None;
                     return Ok(());
                 }
-                let relative_row = relative_row.saturating_sub(tree_top_offset as u16);
+                let relative_row = relative_row.saturating_sub(layout.tree_top_offset as u16);
                 let (is_multi, is_root_selected) =
                     if let Some(explorer) = self.file_explorer_mut().as_mut() {
                         let display_nodes = explorer.get_display_nodes();
