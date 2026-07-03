@@ -4,7 +4,8 @@
 //! enabling a 4-level overlay architecture (System → User → Project → Session).
 
 use crate::config::{
-    ClipboardConfig, CursorStyle, FileBrowserConfig, FileExplorerConfig, FormatterConfig,
+    ClipboardConfig, CursorStyle, FileBrowserConfig, FileExplorerConfig,
+    FileExplorerOpenEditorsConfig, FileExplorerOpenEditorsSortOrder, FormatterConfig,
     IndentationGuideMode, Keybinding, KeybindingMapName, KeymapConfig, LanguageConfig,
     LineEndingOption, OnSaveAction, PluginConfig, TerminalConfig, ThemeName, WarningsConfig,
 };
@@ -375,6 +376,7 @@ pub struct PartialFileExplorerConfig {
     pub auto_open_on_last_buffer_close: Option<bool>,
     pub follow_active_buffer: Option<bool>,
     pub compact_directories: Option<bool>,
+    pub open_editors: Option<PartialFileExplorerOpenEditorsConfig>,
     pub tree_indicator_collapsed: Option<String>,
     pub tree_indicator_expanded: Option<String>,
 }
@@ -395,10 +397,36 @@ impl Merge for PartialFileExplorerConfig {
             .merge_from(&other.follow_active_buffer);
         self.compact_directories
             .merge_from(&other.compact_directories);
+        merge_partial(&mut self.open_editors, &other.open_editors);
         self.tree_indicator_collapsed
             .merge_from(&other.tree_indicator_collapsed);
         self.tree_indicator_expanded
             .merge_from(&other.tree_indicator_expanded);
+    }
+}
+
+/// Partial Open Editors configuration.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct PartialFileExplorerOpenEditorsConfig {
+    pub enabled: Option<bool>,
+    pub sort_order: Option<FileExplorerOpenEditorsSortOrder>,
+    pub max_visible: Option<usize>,
+    pub show_modified_marker: Option<bool>,
+    pub show_preview_marker: Option<bool>,
+    pub show_paths: Option<bool>,
+}
+
+impl Merge for PartialFileExplorerOpenEditorsConfig {
+    fn merge_from(&mut self, other: &Self) {
+        self.enabled.merge_from(&other.enabled);
+        self.sort_order.merge_from(&other.sort_order);
+        self.max_visible.merge_from(&other.max_visible);
+        self.show_modified_marker
+            .merge_from(&other.show_modified_marker);
+        self.show_preview_marker
+            .merge_from(&other.show_preview_marker);
+        self.show_paths.merge_from(&other.show_paths);
     }
 }
 
@@ -869,8 +897,24 @@ impl From<&FileExplorerConfig> for PartialFileExplorerConfig {
             auto_open_on_last_buffer_close: Some(cfg.auto_open_on_last_buffer_close),
             follow_active_buffer: Some(cfg.follow_active_buffer),
             compact_directories: Some(cfg.compact_directories),
+            open_editors: Some(PartialFileExplorerOpenEditorsConfig::from(
+                &cfg.open_editors,
+            )),
             tree_indicator_collapsed: Some(cfg.tree_indicator_collapsed.clone()),
             tree_indicator_expanded: Some(cfg.tree_indicator_expanded.clone()),
+        }
+    }
+}
+
+impl From<&FileExplorerOpenEditorsConfig> for PartialFileExplorerOpenEditorsConfig {
+    fn from(cfg: &FileExplorerOpenEditorsConfig) -> Self {
+        Self {
+            enabled: Some(cfg.enabled),
+            sort_order: Some(cfg.sort_order),
+            max_visible: Some(cfg.max_visible),
+            show_modified_marker: Some(cfg.show_modified_marker),
+            show_preview_marker: Some(cfg.show_preview_marker),
+            show_paths: Some(cfg.show_paths),
         }
     }
 }
@@ -896,12 +940,36 @@ impl PartialFileExplorerConfig {
             compact_directories: self
                 .compact_directories
                 .unwrap_or(defaults.compact_directories),
+            open_editors: self
+                .open_editors
+                .map(|cfg| cfg.resolve(&defaults.open_editors))
+                .unwrap_or_else(|| defaults.open_editors.clone()),
             tree_indicator_collapsed: self
                 .tree_indicator_collapsed
                 .unwrap_or_else(|| defaults.tree_indicator_collapsed.clone()),
             tree_indicator_expanded: self
                 .tree_indicator_expanded
                 .unwrap_or_else(|| defaults.tree_indicator_expanded.clone()),
+        }
+    }
+}
+
+impl PartialFileExplorerOpenEditorsConfig {
+    pub fn resolve(
+        self,
+        defaults: &FileExplorerOpenEditorsConfig,
+    ) -> FileExplorerOpenEditorsConfig {
+        FileExplorerOpenEditorsConfig {
+            enabled: self.enabled.unwrap_or(defaults.enabled),
+            sort_order: self.sort_order.unwrap_or(defaults.sort_order),
+            max_visible: self.max_visible.unwrap_or(defaults.max_visible),
+            show_modified_marker: self
+                .show_modified_marker
+                .unwrap_or(defaults.show_modified_marker),
+            show_preview_marker: self
+                .show_preview_marker
+                .unwrap_or(defaults.show_preview_marker),
+            show_paths: self.show_paths.unwrap_or(defaults.show_paths),
         }
     }
 }
@@ -1498,6 +1566,42 @@ mod tests {
 
         assert_eq!(higher.tab_size, Some(2)); // Higher wins
         assert_eq!(higher.line_numbers, Some(true)); // Filled from lower
+    }
+
+    #[test]
+    fn merge_file_explorer_open_editors_config_recursive() {
+        let mut higher = PartialFileExplorerConfig {
+            open_editors: Some(PartialFileExplorerOpenEditorsConfig {
+                enabled: Some(true),
+                max_visible: Some(3),
+                show_modified_marker: Some(false),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let lower = PartialFileExplorerConfig {
+            open_editors: Some(PartialFileExplorerOpenEditorsConfig {
+                enabled: Some(false),
+                sort_order: Some(FileExplorerOpenEditorsSortOrder::Alphabetical),
+                show_preview_marker: Some(false),
+                show_paths: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+
+        higher.merge_from(&lower);
+        let resolved = higher.resolve(&FileExplorerConfig::default());
+
+        assert!(resolved.open_editors.enabled); // Higher wins
+        assert_eq!(resolved.open_editors.max_visible, 3); // Higher wins
+        assert!(!resolved.open_editors.show_modified_marker); // Higher wins
+        assert_eq!(
+            resolved.open_editors.sort_order,
+            FileExplorerOpenEditorsSortOrder::Alphabetical
+        ); // Filled from lower
+        assert!(!resolved.open_editors.show_preview_marker); // Filled from lower
+        assert!(resolved.open_editors.show_paths); // Filled from lower
     }
 
     #[test]

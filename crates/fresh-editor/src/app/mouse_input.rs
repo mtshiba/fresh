@@ -1145,54 +1145,61 @@ impl Editor {
             if row >= content_start_y && row < content_end_y {
                 // Determine which item is at this row
                 if let Some(explorer) = self.file_explorer().as_ref() {
-                    let relative_row = row.saturating_sub(content_start_y) as usize;
-                    let scroll_offset = explorer.get_scroll_offset();
-                    let item_index = relative_row + scroll_offset;
-                    let display_nodes = explorer.get_display_nodes();
+                    let content_height = explorer_area.height.saturating_sub(2) as usize;
+                    let open_editors_height =
+                        self.file_explorer_open_editors_height(content_height);
+                    let relative_row_raw = row.saturating_sub(content_start_y) as usize;
+                    if relative_row_raw >= open_editors_height {
+                        let relative_row = relative_row_raw - open_editors_height;
+                        let scroll_offset = explorer.get_scroll_offset();
+                        let item_index = relative_row + scroll_offset;
+                        let display_nodes = explorer.get_display_nodes();
 
-                    if item_index < display_nodes.len() {
-                        let (node_id, indent) = display_nodes[item_index];
-                        if let Some(node) = explorer.tree().get_node(node_id) {
-                            let theme = self.theme.read().unwrap();
-                            let neutral_fg = if node
-                                .entry
-                                .metadata
-                                .as_ref()
-                                .map(|m| m.is_hidden)
-                                .unwrap_or(false)
-                            {
-                                theme.line_number_fg
-                            } else if node.entry.is_symlink() {
-                                theme.syntax_type
-                            } else if node.is_dir() {
-                                theme.syntax_keyword
-                            } else {
-                                theme.editor_fg
-                            };
-                            let slot_resolver = self.file_explorer_slot_resolver();
-                            let slot_context = crate::view::file_tree::ExplorerSlotContext {
-                                path: &node.entry.path,
-                                is_dir: node.is_dir(),
-                                has_unsaved: self.file_explorer_node_has_unsaved_changes(
-                                    &node.entry.path,
-                                    node.is_dir(),
-                                ),
-                                is_symlink: node.entry.is_symlink(),
-                                is_hidden: node
+                        if item_index < display_nodes.len() {
+                            let (node_id, indent) = display_nodes[item_index];
+                            if let Some(node) = explorer.tree().get_node(node_id) {
+                                let theme = self.theme.read().unwrap();
+                                let neutral_fg = if node
                                     .entry
                                     .metadata
                                     .as_ref()
                                     .map(|m| m.is_hidden)
-                                    .unwrap_or(false),
-                                decorations: &self.active_window().file_explorer_decoration_cache,
-                                slot_overrides: &self
-                                    .active_window()
-                                    .file_explorer_slot_override_cache,
-                                theme: &theme,
-                                neutral_fg,
-                            };
-                            let slot_resolution = slot_resolver.resolve(&slot_context);
-                            if let Some((slot_start, slot_end)) = crate::view::ui::file_explorer::FileExplorerRenderer::trailing_slot_screen_bounds(
+                                    .unwrap_or(false)
+                                {
+                                    theme.line_number_fg
+                                } else if node.entry.is_symlink() {
+                                    theme.syntax_type
+                                } else if node.is_dir() {
+                                    theme.syntax_keyword
+                                } else {
+                                    theme.editor_fg
+                                };
+                                let slot_resolver = self.file_explorer_slot_resolver();
+                                let slot_context = crate::view::file_tree::ExplorerSlotContext {
+                                    path: &node.entry.path,
+                                    is_dir: node.is_dir(),
+                                    has_unsaved: self.file_explorer_node_has_unsaved_changes(
+                                        &node.entry.path,
+                                        node.is_dir(),
+                                    ),
+                                    is_symlink: node.entry.is_symlink(),
+                                    is_hidden: node
+                                        .entry
+                                        .metadata
+                                        .as_ref()
+                                        .map(|m| m.is_hidden)
+                                        .unwrap_or(false),
+                                    decorations: &self
+                                        .active_window()
+                                        .file_explorer_decoration_cache,
+                                    slot_overrides: &self
+                                        .active_window()
+                                        .file_explorer_slot_override_cache,
+                                    theme: &theme,
+                                    neutral_fg,
+                                };
+                                let slot_resolution = slot_resolver.resolve(&slot_context);
+                                if let Some((slot_start, slot_end)) = crate::view::ui::file_explorer::FileExplorerRenderer::trailing_slot_screen_bounds(
                                 crate::view::ui::file_explorer::TrailingSlotBoundsCtx {
                                     view: explorer,
                                     node_id,
@@ -1209,6 +1216,7 @@ impl Editor {
                                         node.entry.path.clone(),
                                     ));
                                 }
+                            }
                             }
                         }
                     }
@@ -1357,6 +1365,33 @@ impl Editor {
                 && row > explorer_area.y // Skip title bar
                 && row < explorer_area.y + explorer_area.height
             {
+                let relative_row = row.saturating_sub(explorer_area.y + 1);
+                let content_height = explorer_area.height.saturating_sub(2) as usize;
+                let open_editors = self.file_explorer_open_editors();
+                let open_editors_visible_count =
+                    crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_visible_count(
+                        content_height,
+                        &open_editors,
+                        &self.config.file_explorer,
+                    );
+                let open_editors_height = if open_editors_visible_count > 0 {
+                    open_editors_visible_count + 1
+                } else {
+                    0
+                };
+                if (relative_row as usize) < open_editors_height {
+                    if relative_row > 0 {
+                        let editor_index = relative_row as usize - 1;
+                        if let Some(entry) = open_editors.get(editor_index) {
+                            self.focus_split(entry.split_id, entry.buffer_id);
+                            self.set_status_message(
+                                rust_i18n::t!("explorer.opened_file", name = &entry.label)
+                                    .to_string(),
+                            );
+                        }
+                    }
+                    return Ok(());
+                }
                 // Open file and focus editor (via file_explorer_open_file which calls focus_editor)
                 self.file_explorer_open_file()?;
                 return Ok(());
@@ -3338,6 +3373,14 @@ impl Editor {
             // skip title row
             {
                 let relative_row = row.saturating_sub(explorer_area.y + 1);
+                let content_height = explorer_area.height.saturating_sub(2) as usize;
+                let open_editors_height = self.file_explorer_open_editors_height(content_height);
+                if (relative_row as usize) < open_editors_height {
+                    self.active_window_mut().tab_context_menu = None;
+                    self.active_window_mut().file_explorer_context_menu = None;
+                    return Ok(());
+                }
+                let relative_row = relative_row.saturating_sub(open_editors_height as u16);
                 let (is_multi, is_root_selected) =
                     if let Some(explorer) = self.file_explorer_mut().as_mut() {
                         let display_nodes = explorer.get_display_nodes();

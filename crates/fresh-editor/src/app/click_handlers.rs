@@ -491,6 +491,34 @@ impl Editor {
         // Calculate which item was clicked (accounting for border and title)
         // The file explorer has a 1-line border at top and bottom
         let relative_row = row.saturating_sub(explorer_area.y + 1); // +1 for top border
+        let content_height = explorer_area.height.saturating_sub(2) as usize;
+        let open_editors = self.file_explorer_open_editors();
+        let open_editors_visible_count =
+            crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_visible_count(
+                content_height,
+                &open_editors,
+                &self.config.file_explorer,
+            );
+        let open_editors_height = if open_editors_visible_count > 0 {
+            open_editors_visible_count + 1
+        } else {
+            0
+        };
+
+        if (relative_row as usize) < open_editors_height {
+            if relative_row > 0 {
+                let editor_index = relative_row as usize - 1;
+                if let Some(entry) = open_editors.get(editor_index) {
+                    self.focus_split(entry.split_id, entry.buffer_id);
+                    self.set_status_message(
+                        rust_i18n::t!("explorer.opened_file", name = &entry.label).to_string(),
+                    );
+                }
+            }
+            return Ok(());
+        }
+
+        let relative_row = relative_row.saturating_sub(open_editors_height as u16);
 
         if let Some(explorer) = self.file_explorer_mut().as_mut() {
             let display_nodes = explorer.get_display_nodes();

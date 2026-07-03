@@ -115,6 +115,10 @@
   .fileexplorer .fx-list{overflow:auto;flex:1}
   .fileexplorer .fx-row{display:flex;align-items:center;gap:4px;padding:0 6px;white-space:nowrap;cursor:default;color:var(--fg);line-height:1.5}
   .fileexplorer .fx-row.sel{background:var(--menuhi);color:#fff}
+  .fileexplorer .fx-row.open-editor.active{background:var(--bg3)}
+  .fileexplorer .fx-row.open-editor .fx-marker{width:12px;flex:0 0 auto;color:var(--accent)}
+  .fileexplorer .fx-row.open-editor .fx-detail{color:var(--muted);margin-left:6px;overflow:hidden;text-overflow:ellipsis}
+  .fileexplorer .fx-row.open-editor .fx-preview{color:var(--muted);margin-left:4px}
   .fileexplorer .fx-row .fx-chev{width:10px;flex:0 0 auto;color:var(--muted);text-align:center}
   .fileexplorer .fx-row.sel .fx-chev{color:#fff}
   .fileexplorer .fx-row .fx-name{overflow:hidden;text-overflow:ellipsis}
@@ -1403,6 +1407,36 @@ function fileExplorerEl(fe){
   const el=div("region fileexplorer"); place(el,fe.rect);
   const title=div("fx-title"); title.textContent=fe.title||"Explorer"; el.appendChild(title);
   const list=div("fx-list");
+  let openRows=0;
+  const editors=fe.openEditors||[];
+  const showOpenEditorModifiedMarker=fe.openEditorsShowModifiedMarker!==false;
+  const showOpenEditorPreviewMarker=fe.openEditorsShowPreviewMarker!==false;
+  const showOpenEditorPaths=fe.openEditorsShowPaths!==false;
+  if(editors.length){
+    const header=div("fx-title"); header.textContent="OPEN EDITORS"; list.appendChild(header);
+    openRows=1;
+    for(const ed of editors){
+      const row=div("fx-row open-editor"+(ed.active?" active":""));
+      if(showOpenEditorModifiedMarker){
+        const marker=document.createElement("span"); marker.className="fx-marker"; marker.textContent=ed.modified?"*":"";
+        row.appendChild(marker);
+      }
+      const name=document.createElement("span"); name.className="fx-name"; name.textContent=ed.label;
+      row.appendChild(name);
+      if(showOpenEditorPreviewMarker&&ed.preview){
+        const preview=document.createElement("span"); preview.className="fx-preview"; preview.textContent="(preview)";
+        row.appendChild(preview);
+      }
+      if(showOpenEditorPaths&&ed.detail){
+        const detail=document.createElement("span"); detail.className="fx-detail"; detail.textContent=ed.detail;
+        row.appendChild(detail);
+      }
+      const cell={col:fe.rect.x+1,row:fe.rect.y+1+openRows};
+      row.onmousedown=e=>{ e.preventDefault(); e.stopPropagation(); sendMouse({kind:"down",button:btn(e),col:cell.col,row:cell.row}); };
+      list.appendChild(row);
+      openRows++;
+    }
+  }
   const n=Math.max(0,(fe.viewportHeight||fe.rect.h)), start=fe.scrollOffset||0;
   for(let j=0;j<n;j++){
     const idx=start+j, r=fe.rows[idx]; if(!r) break;
@@ -1413,7 +1447,7 @@ function fileExplorerEl(fe){
     row.appendChild(chev);
     const name=document.createElement("span"); name.className="fx-name"+(r.isDir?" dir":""); name.textContent=r.name;
     row.appendChild(name);
-    const cell={col:fe.rect.x+1,row:fe.rect.y+1+j};   // +1 for the title row
+    const cell={col:fe.rect.x+1,row:fe.rect.y+1+openRows+j};   // +1 for the title row
     // Forward the real button so a right-click opens the explorer context menu.
     row.onmousedown=e=>{ e.preventDefault(); e.stopPropagation(); sendMouse({kind:"down",button:btn(e),col:cell.col,row:cell.row}); };
     list.appendChild(row);

@@ -1829,6 +1829,65 @@ pub enum FileExplorerSide {
     Right,
 }
 
+/// Sort order for the file explorer's Open Editors section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FileExplorerOpenEditorsSortOrder {
+    /// Keep the visible tab order: split order, then each split's tab order.
+    #[default]
+    TabOrder,
+    /// Sort by displayed editor name, then by path.
+    Alphabetical,
+}
+
+/// Configuration for the optional Open Editors section above the file tree.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct FileExplorerOpenEditorsConfig {
+    /// Show a VSCode-style Open Editors section above the file tree.
+    /// Default: false
+    #[serde(default = "default_false")]
+    pub enabled: bool,
+
+    /// How to sort the open editors list.
+    /// Default: tab_order
+    #[serde(default)]
+    pub sort_order: FileExplorerOpenEditorsSortOrder,
+
+    /// Maximum number of editor rows to show. `0` means no explicit limit
+    /// beyond the available file-explorer height.
+    /// Default: 0
+    #[serde(default)]
+    pub max_visible: usize,
+
+    /// Show a marker next to editors with unsaved changes.
+    /// Default: true
+    #[serde(default = "default_true")]
+    pub show_modified_marker: bool,
+
+    /// Show a marker for the current preview tab.
+    /// Default: true
+    #[serde(default = "default_true")]
+    pub show_preview_marker: bool,
+
+    /// Show parent paths after editor names when space allows.
+    /// Default: false
+    #[serde(default = "default_false")]
+    pub show_paths: bool,
+}
+
+impl Default for FileExplorerOpenEditorsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            sort_order: FileExplorerOpenEditorsSortOrder::TabOrder,
+            max_visible: 0,
+            show_modified_marker: true,
+            show_preview_marker: true,
+            show_paths: false,
+        }
+    }
+}
+
 /// File explorer configuration
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FileExplorerConfig {
@@ -1894,6 +1953,11 @@ pub struct FileExplorerConfig {
     /// Default: true
     #[serde(default = "default_true")]
     pub compact_directories: bool,
+
+    /// Optional Open Editors section rendered above the file tree.
+    /// Default: disabled
+    #[serde(default)]
+    pub open_editors: FileExplorerOpenEditorsConfig,
 
     /// Symbol shown next to a collapsed (closed) directory in the file
     /// explorer tree. A short string (single character recommended).
@@ -2303,6 +2367,7 @@ impl Default for FileExplorerConfig {
             auto_open_on_last_buffer_close: true,
             follow_active_buffer: false,
             compact_directories: true,
+            open_editors: FileExplorerOpenEditorsConfig::default(),
             tree_indicator_collapsed: default_tree_indicator_collapsed(),
             tree_indicator_expanded: default_tree_indicator_expanded(),
         }
@@ -7599,6 +7664,46 @@ mod tests {
         assert_eq!(cfg.tree_indicator_collapsed, "+");
         // Expanded was not set; should fall back to default.
         assert_eq!(cfg.tree_indicator_expanded, "▼");
+    }
+
+    #[test]
+    fn test_open_editors_defaults_to_disabled() {
+        let cfg = FileExplorerConfig::default();
+        assert!(!cfg.open_editors.enabled);
+        assert_eq!(
+            cfg.open_editors.sort_order,
+            FileExplorerOpenEditorsSortOrder::TabOrder
+        );
+        assert_eq!(cfg.open_editors.max_visible, 0);
+        assert!(cfg.open_editors.show_modified_marker);
+        assert!(cfg.open_editors.show_preview_marker);
+        assert!(!cfg.open_editors.show_paths);
+    }
+
+    #[test]
+    fn test_open_editors_can_be_configured_from_json() {
+        let cfg: FileExplorerConfig = serde_json::from_str(
+            r#"{
+                "open_editors": {
+                    "enabled": true,
+                    "sort_order": "alphabetical",
+                    "max_visible": 3,
+                    "show_modified_marker": false,
+                    "show_preview_marker": false,
+                    "show_paths": true
+                }
+            }"#,
+        )
+        .unwrap();
+        assert!(cfg.open_editors.enabled);
+        assert_eq!(
+            cfg.open_editors.sort_order,
+            FileExplorerOpenEditorsSortOrder::Alphabetical
+        );
+        assert_eq!(cfg.open_editors.max_visible, 3);
+        assert!(!cfg.open_editors.show_modified_marker);
+        assert!(!cfg.open_editors.show_preview_marker);
+        assert!(cfg.open_editors.show_paths);
     }
 
     // --- Wire format acceptance ---------------------------------------

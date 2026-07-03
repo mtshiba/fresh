@@ -12,10 +12,11 @@
 //! as-is; the field names match the JSON the browser frontend already consumes.
 
 use crate::app::Editor;
-use fresh_core::LeafId;
+use crate::view::ui::file_explorer::OpenEditorEntry;
+use fresh_core::{BufferId, LeafId};
 use ratatui::layout::Rect;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A cell rectangle, serialized as `{x, y, w, h}` (matching the bridge's
 /// historical `rect_json`).
@@ -588,6 +589,10 @@ pub struct FileRow {
 pub struct FileExplorerView {
     pub rect: RectView,
     pub title: String,
+    pub open_editors: Vec<OpenEditorEntry>,
+    pub open_editors_show_modified_marker: bool,
+    pub open_editors_show_preview_marker: bool,
+    pub open_editors_show_paths: bool,
     pub scroll_offset: usize,
     pub viewport_height: usize,
     pub selected: Option<usize>,
@@ -595,6 +600,103 @@ pub struct FileExplorerView {
 }
 
 impl Editor {
+    /// Open editors shown above the file tree. The list mirrors visible tab
+    /// targets and deliberately skips hidden/synthetic implementation buffers.
+    pub(crate) fn file_explorer_open_editors(&self) -> Vec<OpenEditorEntry> {
+        let cfg = &self.config().file_explorer.open_editors;
+        if !cfg.enabled {
+            return Vec::new();
+        }
+
+        let Some((manager, view_states)) = self.active_window().buffers.splits() else {
+            return Vec::new();
+        };
+
+        let mut ordered_ids = Vec::new();
+        let mut seen = HashSet::new();
+        for leaf_id in manager.root().leaf_split_ids() {
+            if let Some(view_state) = view_states.get(&leaf_id) {
+                for buffer_id in view_state.buffer_tab_ids() {
+                    if seen.insert(buffer_id) {
+                        ordered_ids.push((leaf_id, buffer_id));
+                    }
+                }
+            }
+        }
+
+        let mut entries: Vec<OpenEditorEntry> = ordered_ids
+            .into_iter()
+            .filter_map(|(split_id, buffer_id)| {
+                self.open_editor_entry_for_buffer(split_id, buffer_id)
+            })
+            .collect();
+
+        if cfg.sort_order == crate::config::FileExplorerOpenEditorsSortOrder::Alphabetical {
+            entries.sort_by(|a, b| {
+                a.label
+                    .to_lowercase()
+                    .cmp(&b.label.to_lowercase())
+                    .then_with(|| a.detail.to_lowercase().cmp(&b.detail.to_lowercase()))
+                    .then_with(|| a.buffer_id.0.cmp(&b.buffer_id.0))
+            });
+        }
+
+        entries
+    }
+
+    fn open_editor_entry_for_buffer(
+        &self,
+        split_id: LeafId,
+        buffer_id: BufferId,
+    ) -> Option<OpenEditorEntry> {
+        let window = self.active_window();
+        let metadata = window.buffer_metadata.get(&buffer_id);
+        if metadata.is_some_and(|m| m.hidden_from_tabs || m.synthetic_placeholder) {
+            return None;
+        }
+        let state = window.buffers.get(&buffer_id)?;
+
+        let label = metadata
+            .map(|m| m.display_name.clone())
+            .unwrap_or_else(|| self.get_buffer_display_name(buffer_id));
+        let detail = metadata
+            .and_then(|m| m.file_path())
+            .map(|path| {
+                path.strip_prefix(self.working_dir())
+                    .unwrap_or(path)
+                    .parent()
+                    .map(|parent| parent.display().to_string())
+                    .filter(|parent| !parent.is_empty())
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+
+        Some(OpenEditorEntry {
+            split_id,
+            buffer_id,
+            label,
+            detail,
+            modified: state.buffer.is_modified(),
+            active: buffer_id == self.active_buffer(),
+            preview: window.is_buffer_preview(buffer_id),
+        })
+    }
+
+    pub(crate) fn file_explorer_open_editors_height(&self, content_height: usize) -> usize {
+        let entries = self.file_explorer_open_editors();
+        let visible =
+            crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_visible_count(
+                content_height,
+                &entries,
+                &self.config().file_explorer,
+            );
+        if visible > 0 {
+            visible + 1
+        } else {
+            0
+        }
+    }
+
     /// Semantic file-explorer sidebar: the flattened visible tree rows (the same
     /// `get_display_nodes()` the TUI renderer uses) plus selection/scroll and the
     /// sidebar rect. Rendered natively by the web frontend; row clicks route back
@@ -620,9 +722,22 @@ impl Editor {
             .get_node(tree.root_id())
             .map(|n| n.entry.name.clone())
             .unwrap_or_default();
+        let mut open_editors = self.file_explorer_open_editors();
+        let open_editors_config = &self.config().file_explorer.open_editors;
+        let visible_open_editors =
+            crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_visible_count(
+                rect.height.saturating_sub(2) as usize,
+                &open_editors,
+                &self.config().file_explorer,
+            );
+        open_editors.truncate(visible_open_editors);
         Some(FileExplorerView {
             rect: RectView::from(rect),
             title,
+            open_editors,
+            open_editors_show_modified_marker: open_editors_config.show_modified_marker,
+            open_editors_show_preview_marker: open_editors_config.show_preview_marker,
+            open_editors_show_paths: open_editors_config.show_paths,
             scroll_offset: view.get_scroll_offset(),
             viewport_height: view.viewport_height,
             selected: view.get_selected_index(),

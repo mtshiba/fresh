@@ -1507,6 +1507,7 @@ impl Editor {
             Some(HoverTarget::FileExplorerCloseButton)
         );
         let slot_resolver = self.file_explorer_slot_resolver();
+        let open_editors = self.file_explorer_open_editors();
         // Theme-key runs the explorer records as it paints; applied to the
         // chrome cell map after the window borrow is released.
         let mut fe_runs: Vec<crate::app::types::ThemeRun> = Vec::new();
@@ -1560,6 +1561,7 @@ impl Editor {
                 remote_connection.as_deref(),
                 cut_paths,
                 &self.config.file_explorer,
+                &open_editors,
                 &mut crate::app::types::CellThemeRecorder::new(&mut fe_runs),
                 fe_draw,
             );

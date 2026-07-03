@@ -15,6 +15,8 @@ Fresh includes a built-in file explorer.
 
 Preview tabs are enabled by default. Turn them off in the Settings UI if you prefer every click to open a permanent tab.
 
+See preview tabs in action: [Preview Tabs in the 0.3.0 blog](/blog/fresh-0.3.0/#preview-tabs-in-file-explorer).
+
 ## Cut / Copy / Paste and Multi-Selection
 
 - **`Ctrl+C` / `Ctrl+X` / `Ctrl+V`** — copy, cut, or paste the selection. Same-directory copy auto-appends ` copy` / ` copy 2` etc. Same-directory cut is a no-op. Paste into a different directory with a name conflict prompts per-file: (o)verwrite, (O) all, (s)kip, (S) all, (c)ancel.
@@ -41,4 +43,10 @@ Dragging the divider preserves whichever form you configured — a sidebar set u
 
 Entries sort in natural order: directories first, then files, with digit runs compared numerically (so `chapter-2` comes before `chapter-10`). Sorting is case-insensitive.
 
-See it in action: [Preview Tabs in the 0.3.0 blog](/blog/fresh-0.3.0/#preview-tabs-in-file-explorer).
+## Open Editors
+
+Fresh can show a VSCode-style **Open Editors** section above the file tree. It is off by default; enable it with `file_explorer.open_editors.enabled`.
+
+- **`sort_order`** — `"tab_order"` keeps split/tab order; `"alphabetical"` sorts by editor name.
+- **`max_visible`** — maximum editor rows to show; `0` means no explicit limit.
+- **`show_modified_marker`**, **`show_preview_marker`**, **`show_paths`** — control row details.

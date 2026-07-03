@@ -6,6 +6,7 @@ use crate::view::file_tree::{
     FileExplorerSlotOverrideCache, FileTreeView, NodeId,
 };
 use crate::view::theme::Theme;
+use fresh_core::{BufferId, LeafId};
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
@@ -13,6 +14,7 @@ use ratatui::{
     widgets::{Block, Borders, List, ListItem, ListState},
     Frame,
 };
+use serde::Serialize;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -31,6 +33,19 @@ pub struct ExplorerDecorations<'a> {
 }
 
 pub struct FileExplorerRenderer;
+
+/// One row in the optional Open Editors section above the file tree.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenEditorEntry {
+    pub split_id: LeafId,
+    pub buffer_id: BufferId,
+    pub label: String,
+    pub detail: String,
+    pub modified: bool,
+    pub active: bool,
+    pub preview: bool,
+}
 
 /// Inputs to [`FileExplorerRenderer::trailing_slot_screen_bounds`], grouped
 /// so the call takes one argument instead of eight.
@@ -75,6 +90,7 @@ impl FileExplorerRenderer {
         remote_connection: Option<&str>,
         cut_paths: &[PathBuf],
         config: &crate::config::FileExplorerConfig,
+        open_editors: &[OpenEditorEntry],
         // The explorer is only ever painted by the TUI path, which always
         // records theme-key provenance — so this isn't `Option` like the other
         // chrome renderers (tabs/menu/status_bar), whose legacy/offscreen
@@ -85,9 +101,17 @@ impl FileExplorerRenderer {
         // `Editor::file_explorer_view`. The TUI always passes `true`.
         draw: bool,
     ) {
+        let content_height = area.height.saturating_sub(2) as usize;
+        let open_editors_visible_count =
+            Self::open_editors_visible_count(content_height, open_editors, config);
+        let open_editors_height = if open_editors_visible_count > 0 {
+            open_editors_visible_count + 1
+        } else {
+            0
+        };
         // Viewport height drives scrolling math AND the web projection's visible
         // window, so it must be set on every render regardless of `draw`.
-        let viewport_height_pre = area.height.saturating_sub(2) as usize;
+        let viewport_height_pre = content_height.saturating_sub(open_editors_height);
         view.set_viewport_height(viewport_height_pre);
         if !draw {
             return;
@@ -134,37 +158,49 @@ impl FileExplorerRenderer {
 
         let multi_selection = view.multi_selection();
 
-        // Create list items for visible nodes only
-        let items: Vec<ListItem> = visible_items
-            .iter()
-            .enumerate()
-            .map(|(viewport_idx, &(node_id, indent))| {
-                let actual_idx = scroll_offset + viewport_idx;
-                let is_selected = selected_index == Some(actual_idx);
-                let is_multi_selected = multi_selection.contains(&node_id);
-                let fuzzy_match = if search_active {
-                    view.get_match_for_node(node_id)
-                } else {
-                    None
-                };
-                Self::render_node(
-                    view,
-                    deco,
-                    node_id,
-                    indent,
-                    is_selected,
-                    is_multi_selected,
-                    is_focused,
-                    files_with_unsaved_changes,
-                    theme,
-                    content_width,
-                    fuzzy_match.as_ref(),
-                    cut_paths,
-                    tree_indicator_collapsed,
-                    tree_indicator_expanded,
-                )
-            })
-            .collect();
+        // Create list items for the Open Editors section and visible tree nodes.
+        let mut items: Vec<ListItem> =
+            Vec::with_capacity(open_editors_height + visible_items.len());
+        if open_editors_visible_count > 0 {
+            items.push(Self::render_open_editors_header(theme));
+            items.extend(
+                open_editors
+                    .iter()
+                    .take(open_editors_visible_count)
+                    .map(|entry| Self::render_open_editor(entry, config, theme)),
+            );
+        }
+        items.extend(
+            visible_items
+                .iter()
+                .enumerate()
+                .map(|(viewport_idx, &(node_id, indent))| {
+                    let actual_idx = scroll_offset + viewport_idx;
+                    let is_selected = selected_index == Some(actual_idx);
+                    let is_multi_selected = multi_selection.contains(&node_id);
+                    let fuzzy_match = if search_active {
+                        view.get_match_for_node(node_id)
+                    } else {
+                        None
+                    };
+                    Self::render_node(
+                        view,
+                        deco,
+                        node_id,
+                        indent,
+                        is_selected,
+                        is_multi_selected,
+                        is_focused,
+                        files_with_unsaved_changes,
+                        theme,
+                        content_width,
+                        fuzzy_match.as_ref(),
+                        cut_paths,
+                        tree_indicator_collapsed,
+                        tree_indicator_expanded,
+                    )
+                }),
+        );
 
         // Build the title with keybinding and optional remote host
         let keybinding_suffix = keybinding_resolver
@@ -242,7 +278,7 @@ impl FileExplorerRenderer {
         if let Some(selected) = selected_index {
             if selected >= scroll_offset && selected < scroll_offset + viewport_height {
                 // Selected item is in the visible range
-                list_state.select(Some(selected - scroll_offset));
+                list_state.select(Some(open_editors_height + selected - scroll_offset));
             }
         }
 
@@ -252,7 +288,7 @@ impl FileExplorerRenderer {
         // background, blurred → current-line background).
         if let Some(selected) = selected_index {
             if selected >= scroll_offset && selected < scroll_offset + viewport_height {
-                let row = area.y + 1 + (selected - scroll_offset) as u16;
+                let row = area.y + 1 + (open_editors_height + selected - scroll_offset) as u16;
                 let inner_x = area.x + 1;
                 let inner_w = area.width.saturating_sub(2);
                 let bg_key = if is_focused {
@@ -267,6 +303,25 @@ impl FileExplorerRenderer {
                     Some("editor.fg"),
                     Some(bg_key),
                     "File Explorer",
+                );
+            }
+        }
+        for (idx, entry) in open_editors
+            .iter()
+            .take(open_editors_visible_count)
+            .enumerate()
+        {
+            if entry.active {
+                let row = area.y + 2 + idx as u16;
+                let inner_x = area.x + 1;
+                let inner_w = area.width.saturating_sub(2);
+                rec.run(
+                    inner_x,
+                    row,
+                    inner_w,
+                    Some("editor.fg"),
+                    Some("editor.current_line_bg"),
+                    "Open Editors",
                 );
             }
         }
@@ -291,7 +346,8 @@ impl FileExplorerRenderer {
                 if selected >= scroll_offset && selected < scroll_offset + viewport_height {
                     // Position at the left edge of the selected row (after border)
                     let cursor_x = area.x + 1;
-                    let cursor_y = area.y + 1 + (selected - scroll_offset) as u16;
+                    let cursor_y =
+                        area.y + 1 + (open_editors_height + selected - scroll_offset) as u16;
 
                     // Render a cursor indicator character that the hardware cursor will blink over
                     let cursor_indicator = ratatui::widgets::Paragraph::new("▌")
@@ -304,6 +360,80 @@ impl FileExplorerRenderer {
                 }
             }
         }
+    }
+
+    pub(crate) fn open_editors_visible_count(
+        content_height: usize,
+        open_editors: &[OpenEditorEntry],
+        config: &crate::config::FileExplorerConfig,
+    ) -> usize {
+        if !config.open_editors.enabled || open_editors.is_empty() || content_height < 2 {
+            return 0;
+        }
+        let configured_limit = config.open_editors.max_visible;
+        let limit = if configured_limit == 0 {
+            open_editors.len()
+        } else {
+            configured_limit.min(open_editors.len())
+        };
+        limit.min(content_height.saturating_sub(1))
+    }
+
+    fn render_open_editors_header(theme: &Theme) -> ListItem<'static> {
+        ListItem::new(Line::from(vec![Span::styled(
+            "OPEN EDITORS",
+            Style::default()
+                .fg(theme.line_number_fg)
+                .add_modifier(Modifier::BOLD),
+        )]))
+        .style(Style::default().bg(theme.editor_bg))
+    }
+
+    fn render_open_editor(
+        entry: &OpenEditorEntry,
+        config: &crate::config::FileExplorerConfig,
+        theme: &Theme,
+    ) -> ListItem<'static> {
+        let mut spans = Vec::new();
+        spans.push(Span::raw("  "));
+
+        if config.open_editors.show_modified_marker {
+            let marker = if entry.modified { "* " } else { "  " };
+            spans.push(Span::styled(
+                marker,
+                Style::default().fg(theme.diagnostic_warning_fg),
+            ));
+        }
+
+        let label_style = if entry.active {
+            Style::default()
+                .fg(theme.editor_fg)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.editor_fg)
+        };
+        spans.push(Span::styled(entry.label.clone(), label_style));
+
+        if config.open_editors.show_preview_marker && entry.preview {
+            spans.push(Span::styled(
+                " (preview)",
+                Style::default().fg(theme.line_number_fg),
+            ));
+        }
+
+        if config.open_editors.show_paths && !entry.detail.is_empty() {
+            spans.push(Span::styled(
+                format!("  {}", entry.detail),
+                Style::default().fg(theme.line_number_fg),
+            ));
+        }
+
+        let row_bg = if entry.active {
+            theme.current_line_bg
+        } else {
+            theme.editor_bg
+        };
+        ListItem::new(Line::from(spans)).style(Style::default().bg(row_bg))
     }
 
     /// Render a single tree node as a ListItem

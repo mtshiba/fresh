@@ -1,8 +1,44 @@
 use crate::common::git_test_helper::GitTestRepo;
 use crate::common::harness::EditorTestHarness;
 use crossterm::event::{KeyCode, KeyModifiers};
-use fresh::config::Config;
+use fresh::config::{Config, FileExplorerOpenEditorsSortOrder};
 use std::fs;
+
+fn find_line_after_marker<'a>(
+    screen: &'a str,
+    marker: &str,
+    needle: &str,
+) -> Option<(u16, &'a str)> {
+    let mut after_marker = false;
+    for (row, line) in screen.lines().enumerate() {
+        if after_marker {
+            if line.contains(needle) {
+                return Some((row as u16, line));
+            }
+        } else if line.contains(marker) {
+            after_marker = true;
+        }
+    }
+    None
+}
+
+fn find_after_marker(screen: &str, marker: &str, needle: &str) -> Option<(u16, u16)> {
+    let (row, line) = find_line_after_marker(screen, marker, needle)?;
+    let col = line.find(needle)?;
+    Some((col as u16, row))
+}
+
+fn split_vertically(harness: &mut EditorTestHarness) {
+    harness
+        .send_key(KeyCode::Char('p'), KeyModifiers::CONTROL)
+        .unwrap();
+    harness.render().unwrap();
+    harness.type_text("split vert").unwrap();
+    harness
+        .send_key(KeyCode::Enter, KeyModifiers::NONE)
+        .unwrap();
+    harness.render().unwrap();
+}
 
 /// Test file explorer toggle
 #[test]
@@ -54,6 +90,313 @@ fn test_file_explorer_toggle() {
             "Screen should return to similar state when file explorer is toggled off"
         );
     }
+}
+
+#[test]
+fn test_file_explorer_open_editors_pane_tab_order_and_click() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    fs::write(&alpha, "ALPHA-OPEN-EDITOR\n").unwrap();
+    fs::write(&beta, "BETA-OPEN-EDITOR\n").unwrap();
+
+    harness.open_file(&beta).unwrap();
+    harness.open_file(&alpha).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    assert!(
+        screen.contains("OPEN EDITORS"),
+        "Open Editors section should be visible:\n{screen}"
+    );
+    let (_, beta_row) = find_after_marker(&screen, "OPEN EDITORS", "beta.txt")
+        .unwrap_or_else(|| panic!("beta.txt should appear after OPEN EDITORS:\n{screen}"));
+    let (_, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("alpha.txt should appear after OPEN EDITORS:\n{screen}"));
+    assert!(
+        beta_row < alpha_row,
+        "tab_order should keep beta before alpha after opening beta then alpha:\n{screen}"
+    );
+
+    let (beta_col, beta_row) = find_after_marker(&screen, "OPEN EDITORS", "beta.txt")
+        .expect("beta row should be clickable");
+    harness.advance_time(std::time::Duration::from_millis(50));
+    harness.mouse_click(beta_col, beta_row).unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    assert!(
+        screen.contains("BETA-OPEN-EDITOR"),
+        "clicking beta.txt in Open Editors should switch the active buffer:\n{screen}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_pane_alphabetical_sort() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    config.file_explorer.open_editors.sort_order = FileExplorerOpenEditorsSortOrder::Alphabetical;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    fs::write(&alpha, "alpha\n").unwrap();
+    fs::write(&beta, "beta\n").unwrap();
+
+    harness.open_file(&beta).unwrap();
+    harness.open_file(&alpha).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (_, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("alpha.txt should appear after OPEN EDITORS:\n{screen}"));
+    let (_, beta_row) = find_after_marker(&screen, "OPEN EDITORS", "beta.txt")
+        .unwrap_or_else(|| panic!("beta.txt should appear after OPEN EDITORS:\n{screen}"));
+    assert!(
+        alpha_row < beta_row,
+        "alphabetical sort should put alpha before beta regardless of tab order:\n{screen}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_pane_includes_split_tabs() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let left = project_root.join("left.txt");
+    let right = project_root.join("right.txt");
+    fs::write(&left, "LEFT-SPLIT-OPEN-EDITOR\n").unwrap();
+    fs::write(&right, "RIGHT-SPLIT-OPEN-EDITOR\n").unwrap();
+
+    harness.open_file(&left).unwrap();
+    split_vertically(&mut harness);
+    harness.open_file(&right).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (_, root_row) = find_after_marker(&screen, "OPEN EDITORS", "project_root")
+        .unwrap_or_else(|| panic!("project root should appear after OPEN EDITORS:\n{screen}"));
+    let (_, left_row) = find_after_marker(&screen, "OPEN EDITORS", "left.txt")
+        .unwrap_or_else(|| panic!("left.txt should appear after OPEN EDITORS:\n{screen}"));
+    let (_, right_row) = find_after_marker(&screen, "OPEN EDITORS", "right.txt")
+        .unwrap_or_else(|| panic!("right.txt should appear after OPEN EDITORS:\n{screen}"));
+
+    assert!(
+        left_row < root_row && right_row < root_row,
+        "Open Editors should list tabs from both splits before the file tree:\n{screen}"
+    );
+
+    let (left_col, left_row) = find_after_marker(&screen, "OPEN EDITORS", "left.txt")
+        .expect("left Open Editors row should be clickable");
+    harness.mouse_click(left_col, left_row).unwrap();
+    harness.render().unwrap();
+    let screen = harness.screen_to_string();
+    assert!(
+        screen.contains("RIGHT-SPLIT-OPEN-EDITOR"),
+        "clicking a left-split Open Editors row should focus that split, not replace the active right split:\n{screen}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_pane_respects_max_visible_and_row_details() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    config.file_explorer.open_editors.max_visible = 1;
+    config.file_explorer.open_editors.show_modified_marker = false;
+    config.file_explorer.open_editors.show_paths = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let nested_dir = project_root.join("nested");
+    fs::create_dir(&nested_dir).unwrap();
+    let alpha = nested_dir.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    fs::write(&alpha, "ALPHA-DETAILS\n").unwrap();
+    fs::write(&beta, "BETA-LIMITED-OUT\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.type_text("DIRTY ").unwrap();
+    harness.open_file(&beta).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (alpha_row, alpha_line) = find_line_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("alpha.txt should appear after OPEN EDITORS:\n{screen}"));
+    let (_, beta_row) = find_after_marker(&screen, "OPEN EDITORS", "beta.txt")
+        .unwrap_or_else(|| panic!("beta.txt should still appear in the file tree:\n{screen}"));
+    let (_, root_row) = find_after_marker(&screen, "OPEN EDITORS", "project_root")
+        .unwrap_or_else(|| panic!("project root should appear after OPEN EDITORS:\n{screen}"));
+
+    assert!(
+        alpha_row < root_row && beta_row > root_row,
+        "max_visible=1 should show only alpha.txt in Open Editors; beta.txt should only appear in the tree:\n{screen}"
+    );
+    assert!(
+        alpha_line.contains("nested"),
+        "show_paths=true should render the parent path on the Open Editors row: {alpha_line:?}"
+    );
+    assert!(
+        !alpha_line.contains('*'),
+        "show_modified_marker=false should hide the dirty marker even for a modified buffer: {alpha_line:?}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_pane_shows_modified_marker_by_default() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let alpha = project_root.join("alpha.txt");
+    fs::write(&alpha, "ALPHA-DIRTY\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.type_text("DIRTY ").unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (_, alpha_line) = find_line_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("alpha.txt should appear after OPEN EDITORS:\n{screen}"));
+    assert!(
+        alpha_line.contains('*'),
+        "default show_modified_marker=true should render a dirty marker: {alpha_line:?}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_pane_preview_marker_setting() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let alpha = project_root.join("alpha.txt");
+    fs::write(&alpha, "ALPHA-PREVIEW\n").unwrap();
+
+    harness.editor_mut().open_file_preview(&alpha).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (_, alpha_line) = find_line_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("preview alpha.txt should appear after OPEN EDITORS:\n{screen}"));
+    assert!(
+        alpha_line.contains("(preview)"),
+        "default show_preview_marker=true should render the preview marker: {alpha_line:?}"
+    );
+
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    config.file_explorer.open_editors.show_preview_marker = false;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let alpha = project_root.join("alpha.txt");
+    fs::write(&alpha, "ALPHA-PREVIEW\n").unwrap();
+
+    harness.editor_mut().open_file_preview(&alpha).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (_, alpha_line) = find_line_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("preview alpha.txt should appear after OPEN EDITORS:\n{screen}"));
+    assert!(
+        !alpha_line.contains("(preview)"),
+        "show_preview_marker=false should hide the preview marker: {alpha_line:?}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_pane_preserves_tree_row_mouse_targets() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    fs::write(&alpha, "ALPHA-OPEN\n").unwrap();
+    fs::write(&beta, "BETA-TREE-CLICK\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.wait_for_file_explorer_item("beta.txt").unwrap();
+
+    let (beta_row, beta_col) = find_explorer_row_cell(&harness, "beta.txt");
+    harness.mouse_right_click(beta_col, beta_row).unwrap();
+    harness.wait_for_screen_contains("Duplicate").unwrap();
+
+    let screen = harness.screen_to_string();
+    let (alpha_col, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .expect("alpha Open Editors row should be available");
+    harness.mouse_right_click(alpha_col, alpha_row).unwrap();
+    assert!(
+        !harness.screen_to_string().contains("Duplicate"),
+        "right-clicking an Open Editors row should dismiss the tree context menu"
+    );
+    harness.render().unwrap();
+
+    let (beta_row, beta_col) = find_explorer_row_cell(&harness, "beta.txt");
+    harness.mouse_click(beta_col, beta_row).unwrap();
+    harness.render().unwrap();
+    assert!(
+        harness.screen_to_string().contains("BETA-TREE-CLICK"),
+        "clicking the shifted tree row should open beta.txt"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_pane_double_click_keeps_open_editor_target() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let beta = project_root.join("beta.txt");
+    let gamma = project_root.join("gamma.txt");
+    fs::write(&beta, "BETA-DOUBLE-CLICK\n").unwrap();
+    fs::write(&gamma, "GAMMA-TREE-SELECTION\n").unwrap();
+
+    harness.open_file(&beta).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.wait_for_file_explorer_item("gamma.txt").unwrap();
+
+    let (gamma_row, gamma_col) = find_explorer_row_cell(&harness, "gamma.txt");
+    harness.mouse_right_click(gamma_col, gamma_row).unwrap();
+    harness.wait_for_screen_contains("Duplicate").unwrap();
+    harness.send_key(KeyCode::Esc, KeyModifiers::NONE).unwrap();
+    harness.render().unwrap();
+
+    let double_click_delay =
+        std::time::Duration::from_millis(harness.config().editor.double_click_time_ms * 2);
+    harness.advance_time(double_click_delay);
+
+    let screen = harness.screen_to_string();
+    let (beta_col, beta_row) = find_after_marker(&screen, "OPEN EDITORS", "beta.txt")
+        .expect("beta Open Editors row should be clickable");
+    harness.mouse_click(beta_col, beta_row).unwrap();
+    harness.mouse_click(beta_col, beta_row).unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    assert!(
+        screen.contains("BETA-DOUBLE-CLICK") && !screen.contains("GAMMA-TREE-SELECTION"),
+        "double-clicking an Open Editors row should not fall through to the selected tree row:\n{screen}"
+    );
 }
 
 /// Test file explorer displays directory structure
@@ -2338,6 +2681,51 @@ fn test_file_explorer_status_indicator_hover_tooltip() {
     );
 
     println!("Screen after hover:\n{}", harness.screen_to_string());
+}
+
+#[test]
+#[cfg_attr(windows, ignore)] // Git plugin tests are flaky on Windows CI
+fn test_file_explorer_open_editors_pane_preserves_tree_status_indicator_hover() {
+    let repo = GitTestRepo::new();
+    repo.setup_git_explorer_plugin();
+    repo.create_file("modified.txt", "original content");
+    repo.git_add_all();
+    repo.git_commit("Initial commit");
+
+    fs::write(repo.path.join("modified.txt"), "changed content").unwrap();
+
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness =
+        EditorTestHarness::with_config_and_working_dir(120, 40, config, repo.path.clone()).unwrap();
+
+    harness.open_file(&repo.path.join("modified.txt")).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_screen_contains("File Explorer").unwrap();
+
+    harness
+        .wait_until(|h| {
+            let screen = h.screen_to_string();
+            screen
+                .lines()
+                .any(|line| line.contains("modified.txt") && line.contains("M"))
+        })
+        .unwrap();
+
+    let screen = harness.screen_to_string();
+    let lines: Vec<&str> = screen.lines().collect();
+    let (row, _line) = lines
+        .iter()
+        .enumerate()
+        .find(|(_, l)| l.contains("modified.txt") && l.contains("M"))
+        .expect("Should find modified.txt tree line with M indicator");
+
+    harness.render().unwrap();
+    wait_for_hover_tooltip(
+        &mut harness,
+        row as u16,
+        "Modified - File has unstaged changes",
+    );
 }
 
 /// Test that hovering over directory status indicator shows tooltip with modified files list
