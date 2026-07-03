@@ -1844,8 +1844,8 @@ pub enum FileExplorerOpenEditorsSortOrder {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FileExplorerOpenEditorsConfig {
     /// Show a VSCode-style Open Editors section above the file tree.
-    /// Default: false
-    #[serde(default = "default_false")]
+    /// Default: true
+    #[serde(default = "default_true")]
     pub enabled: bool,
 
     /// How to sort the open editors list.
@@ -1878,7 +1878,7 @@ pub struct FileExplorerOpenEditorsConfig {
 impl Default for FileExplorerOpenEditorsConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             sort_order: FileExplorerOpenEditorsSortOrder::TabOrder,
             max_visible: 0,
             show_modified_marker: true,
@@ -1955,8 +1955,9 @@ pub struct FileExplorerConfig {
     pub compact_directories: bool,
 
     /// Optional Open Editors section rendered above the file tree.
-    /// Default: disabled
+    /// Default: enabled
     #[serde(default)]
+    #[schemars(extend("x-section" = "Open Editors"))]
     pub open_editors: FileExplorerOpenEditorsConfig,
 
     /// Symbol shown next to a collapsed (closed) directory in the file
@@ -7667,9 +7668,9 @@ mod tests {
     }
 
     #[test]
-    fn test_open_editors_defaults_to_disabled() {
+    fn test_open_editors_defaults_to_enabled() {
         let cfg = FileExplorerConfig::default();
-        assert!(!cfg.open_editors.enabled);
+        assert!(cfg.open_editors.enabled);
         assert_eq!(
             cfg.open_editors.sort_order,
             FileExplorerOpenEditorsSortOrder::TabOrder

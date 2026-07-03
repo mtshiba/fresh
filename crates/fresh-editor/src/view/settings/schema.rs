@@ -174,6 +174,10 @@ struct RawSchema {
     items: Option<Box<RawSchema>>,
     #[serde(rename = "enum")]
     enum_values: Option<Vec<serde_json::Value>>,
+    #[serde(rename = "const")]
+    const_value: Option<serde_json::Value>,
+    #[serde(rename = "oneOf")]
+    one_of: Option<Vec<RawSchema>>,
     minimum: Option<serde_json::Number>,
     maximum: Option<serde_json::Number>,
     #[serde(rename = "$ref")]
@@ -621,6 +625,31 @@ fn determine_type(
         }
     }
 
+    let one_of = schema.one_of.as_ref().or(resolved.one_of.as_ref());
+    if let Some(variants) = one_of {
+        let options: Option<Vec<EnumOption>> = variants
+            .iter()
+            .map(|variant| {
+                let variant = resolve_ref(variant, defs);
+                let value = variant.const_value.as_ref()?;
+                if value.is_null() {
+                    Some(EnumOption {
+                        name: "Auto-detect".to_string(),
+                        value: String::new(),
+                    })
+                } else {
+                    value.as_str().map(|s| EnumOption {
+                        name: s.to_string(),
+                        value: s.to_string(),
+                    })
+                }
+            })
+            .collect();
+        if let Some(options) = options.filter(|options| !options.is_empty()) {
+            return SettingType::Enum { options };
+        }
+    }
+
     // Check type field
     match resolved.schema_type.as_ref().and_then(|t| t.primary()) {
         Some("boolean") => SettingType::Boolean,
@@ -986,6 +1015,68 @@ mod tests {
                 other
             ),
         }
+    }
+
+    #[test]
+    fn test_one_of_const_generated_schema_renders_as_enum() {
+        let categories = parse_schema(include_str!("../../../plugins/config-schema.json")).unwrap();
+        let file_explorer = categories
+            .iter()
+            .find(|c| c.path == "/file_explorer")
+            .expect("file explorer category should exist");
+        let open_editors = file_explorer
+            .settings
+            .iter()
+            .find(|s| s.path == "/file_explorer/open_editors")
+            .expect("open_editors setting should exist");
+        let SettingType::Object { properties } = &open_editors.setting_type else {
+            panic!("open_editors should parse as an object");
+        };
+        let sort_order = properties
+            .iter()
+            .find(|s| s.path == "/sort_order")
+            .expect("sort_order child setting should exist");
+
+        match &sort_order.setting_type {
+            SettingType::Enum { options } => {
+                let values: Vec<&str> =
+                    options.iter().map(|option| option.value.as_str()).collect();
+                assert_eq!(values, vec!["tab_order", "alphabetical"]);
+            }
+            other => panic!("expected sort_order to render as enum, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_mixed_one_of_does_not_render_as_enum() {
+        let schema_json = r#"{
+            "type": "object",
+            "properties": {
+                "mixed": {
+                    "oneOf": [
+                        { "const": "fixed" },
+                        { "type": "string" }
+                    ]
+                }
+            }
+        }"#;
+
+        let categories = parse_schema(schema_json).unwrap();
+        let general = categories
+            .iter()
+            .find(|c| c.name == "General")
+            .expect("general category should exist");
+        let mixed = general
+            .settings
+            .iter()
+            .find(|s| s.path == "/mixed")
+            .expect("mixed setting should exist");
+
+        assert!(
+            matches!(mixed.setting_type, SettingType::Complex),
+            "mixed oneOf should not be narrowed to an enum: {:?}",
+            mixed.setting_type
+        );
     }
 
     #[test]

@@ -499,13 +499,15 @@ impl Editor {
                 &open_editors,
                 &self.config.file_explorer,
             );
-        let open_editors_height = if open_editors_visible_count > 0 {
-            open_editors_visible_count + 1
-        } else {
-            0
-        };
+        let open_editors_section_height =
+            crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_section_height(
+                open_editors_visible_count,
+            );
+        let tree_top_offset = crate::view::ui::file_explorer::FileExplorerRenderer::tree_top_offset(
+            open_editors_visible_count,
+        );
 
-        if (relative_row as usize) < open_editors_height {
+        if (relative_row as usize) < open_editors_section_height {
             if relative_row > 0 {
                 let editor_index = relative_row as usize - 1;
                 if let Some(entry) = open_editors.get(editor_index) {
@@ -518,7 +520,11 @@ impl Editor {
             return Ok(());
         }
 
-        let relative_row = relative_row.saturating_sub(open_editors_height as u16);
+        if (relative_row as usize) < tree_top_offset {
+            return Ok(());
+        }
+
+        let relative_row = relative_row.saturating_sub(tree_top_offset as u16);
 
         if let Some(explorer) = self.file_explorer_mut().as_mut() {
             let display_nodes = explorer.get_display_nodes();

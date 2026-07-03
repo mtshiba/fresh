@@ -964,6 +964,9 @@ fn expand_or_build(schema: &SettingSchema, ctx: &BuildContext) -> Vec<SettingIte
                     if !child.path.starts_with(&schema.path) {
                         child.path = format!("{}{}", schema.path, child.path);
                     }
+                    if child.section.is_none() {
+                        child.section = schema.section.clone();
+                    }
                     if let Some(ref mut sib) = child.dual_list_sibling {
                         if !sib.starts_with(&schema.path) {
                             *sib = format!("{}{}", schema.path, sib);
@@ -1732,6 +1735,57 @@ mod tests {
         } else {
             panic!("Expected text control");
         }
+    }
+
+    #[test]
+    fn test_build_pages_expands_open_editors_object() {
+        let categories = crate::view::settings::schema::parse_schema(include_str!(
+            "../../../plugins/config-schema.json"
+        ))
+        .unwrap();
+        let config_value = serde_json::to_value(crate::config::Config::default()).unwrap();
+        let layer_sources = HashMap::new();
+        let available_status_bar_tokens = HashMap::new();
+        let pages = build_pages(
+            &categories,
+            &config_value,
+            &layer_sources,
+            ConfigLayer::User,
+            &available_status_bar_tokens,
+        );
+        let file_explorer = pages
+            .iter()
+            .find(|page| page.path == "/file_explorer")
+            .expect("file explorer page should exist");
+
+        assert!(
+            file_explorer
+                .items
+                .iter()
+                .all(|item| item.path != "/file_explorer/open_editors"),
+            "Open Editors should not be rendered as a raw JSON object"
+        );
+        let enabled = file_explorer
+            .items
+            .iter()
+            .find(|item| item.path == "/file_explorer/open_editors/enabled")
+            .expect("Open Editors enabled setting should exist");
+        assert!(matches!(enabled.control, SettingControl::Toggle(_)));
+        assert_eq!(enabled.section.as_deref(), Some("Open Editors"));
+
+        let sort_order = file_explorer
+            .items
+            .iter()
+            .find(|item| item.path == "/file_explorer/open_editors/sort_order")
+            .expect("Open Editors sort order setting should exist");
+        assert!(matches!(sort_order.control, SettingControl::Dropdown(_)));
+
+        let max_visible = file_explorer
+            .items
+            .iter()
+            .find(|item| item.path == "/file_explorer/open_editors/max_visible")
+            .expect("Open Editors max visible setting should exist");
+        assert!(matches!(max_visible.control, SettingControl::Number(_)));
     }
 
     #[test]

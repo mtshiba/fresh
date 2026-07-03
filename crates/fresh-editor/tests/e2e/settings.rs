@@ -1490,17 +1490,48 @@ fn test_settings_file_explorer_width_shows_percent_suffix() {
     // Switch to the settings panel.
     harness.send_key(KeyCode::Tab, KeyModifiers::NONE).unwrap();
     harness.render().unwrap();
-    // File Explorer items (alphabetical): Auto Open On Last Buffer Close,
-    // Compact Directories, Custom Ignore Patterns, Follow Active Buffer,
-    // Preview Tabs, Respect Gitignore, Show Gitignored, Show Hidden,
-    // Side, Tree Indicator Collapsed, Tree Indicator Expanded, Width.
-    for _ in 0..11 {
+    // File Explorer items start with the Open Editors section:
+    // Enabled, Max Visible, Show Modified Marker, Show Paths,
+    // Show Preview Marker, Sort Order, then the unsectioned items ending in Width.
+    for _ in 0..17 {
         harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
     }
     harness.render().unwrap();
 
     harness.assert_screen_contains("Width");
     harness.assert_screen_contains("30%");
+}
+
+#[test]
+fn test_settings_file_explorer_open_editors_uses_native_controls() {
+    let mut harness = EditorTestHarness::new(140, 60).unwrap();
+    harness.open_settings().unwrap();
+
+    // Categories in order: General, Clipboard, Editor, Env, File Browser, File Explorer.
+    for _ in 0..5 {
+        harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
+    }
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    assert!(
+        screen.contains("Open Editors"),
+        "Open Editors section should be visible:\n{screen}"
+    );
+    assert!(
+        screen.contains("Enabled"),
+        "Open Editors enabled toggle should be rendered as a native control:\n{screen}"
+    );
+    assert!(
+        screen.contains("Sort Order"),
+        "Open Editors sort order dropdown should be rendered as a native control:\n{screen}"
+    );
+    assert!(
+        !screen.contains("\"enabled\"")
+            && !screen.contains("\"sort_order\"")
+            && !screen.contains("\"max_visible\""),
+        "Open Editors should not be rendered as raw JSON:\n{screen}"
+    );
 }
 
 /// Changing File Explorer Width through the Settings UI must take effect
@@ -1539,11 +1570,10 @@ fn test_settings_file_explorer_width_applies_live() {
         harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
     }
     harness.send_key(KeyCode::Tab, KeyModifiers::NONE).unwrap();
-    // File Explorer items (alphabetical): Auto Open On Last Buffer Close,
-    // Compact Directories, Custom Ignore Patterns, Follow Active Buffer,
-    // Preview Tabs, Respect Gitignore, Show Gitignored, Show Hidden,
-    // Side, Tree Indicator Collapsed, Tree Indicator Expanded, Width.
-    for _ in 0..11 {
+    // File Explorer items start with the Open Editors section:
+    // Enabled, Max Visible, Show Modified Marker, Show Paths,
+    // Show Preview Marker, Sort Order, then the unsectioned items ending in Width.
+    for _ in 0..17 {
         harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
     }
     harness.render().unwrap();
@@ -1650,12 +1680,11 @@ fn test_settings_file_explorer_toggles_propagate_to_runtime() {
     harness.send_key(KeyCode::Tab, KeyModifiers::NONE).unwrap();
     harness.render().unwrap();
 
-    // File Explorer items (alphabetical): Auto Open On Last Buffer Close,
-    // Compact Directories, Custom Ignore Patterns, Follow Active Buffer,
-    // Preview Tabs, Respect Gitignore, Show Gitignored, Show Hidden,
-    // Side, Width.
+    // File Explorer items start with the Open Editors section:
+    // Enabled, Max Visible, Show Modified Marker, Show Paths,
+    // Show Preview Marker, Sort Order, then the unsectioned items.
     // Land on Show Gitignored and toggle.
-    for _ in 0..6 {
+    for _ in 0..12 {
         harness.send_key(KeyCode::Down, KeyModifiers::NONE).unwrap();
     }
     harness

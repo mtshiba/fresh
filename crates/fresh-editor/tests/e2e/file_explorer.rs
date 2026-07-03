@@ -94,8 +94,7 @@ fn test_file_explorer_toggle() {
 
 #[test]
 fn test_file_explorer_open_editors_pane_tab_order_and_click() {
-    let mut config = Config::default();
-    config.file_explorer.open_editors.enabled = true;
+    let config = Config::default();
     let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
     let project_root = harness.project_dir().unwrap();
     let alpha = project_root.join("alpha.txt");
@@ -121,6 +120,18 @@ fn test_file_explorer_open_editors_pane_tab_order_and_click() {
     assert!(
         beta_row < alpha_row,
         "tab_order should keep beta before alpha after opening beta then alpha:\n{screen}"
+    );
+    let (_, files_row) = find_after_marker(&screen, "OPEN EDITORS", "FILES")
+        .unwrap_or_else(|| panic!("file tree section header should separate the tree:\n{screen}"));
+    assert!(
+        alpha_row < files_row,
+        "file tree section header should come after all visible Open Editors rows:\n{screen}"
+    );
+    let (_, tree_beta_row) = find_after_marker(&screen, "FILES", "beta.txt")
+        .unwrap_or_else(|| panic!("beta.txt should still appear in the file tree:\n{screen}"));
+    assert!(
+        files_row < tree_beta_row,
+        "file tree rows should start after the FILES section header:\n{screen}"
     );
 
     let (beta_col, beta_row) = find_after_marker(&screen, "OPEN EDITORS", "beta.txt")

@@ -148,7 +148,7 @@
         "follow_active_buffer": false,
         "compact_directories": true,
         "open_editors": {
-          "enabled": false,
+          "enabled": true,
           "sort_order": "tab_order",
           "max_visible": 0,
           "show_modified_marker": true,
@@ -1151,16 +1151,17 @@
           "default": true
         },
         "open_editors": {
-          "description": "Optional Open Editors section rendered above the file tree.\nDefault: disabled",
+          "description": "Optional Open Editors section rendered above the file tree.\nDefault: enabled",
           "$ref": "#/$defs/FileExplorerOpenEditorsConfig",
           "default": {
-            "enabled": false,
+            "enabled": true,
             "sort_order": "tab_order",
             "max_visible": 0,
             "show_modified_marker": true,
             "show_preview_marker": true,
             "show_paths": false
-          }
+          },
+          "x-section": "Open Editors"
         },
         "tree_indicator_collapsed": {
           "description": "Symbol shown next to a collapsed (closed) directory in the file\nexplorer tree. A short string (single character recommended).\nA trailing space is added automatically during rendering; the\nrenderer pads narrower indicators so collapsed/expanded rows align.\nDefault: \">\"",
@@ -1192,9 +1193,9 @@
       "type": "object",
       "properties": {
         "enabled": {
-          "description": "Show a VSCode-style Open Editors section above the file tree.\nDefault: false",
+          "description": "Show a VSCode-style Open Editors section above the file tree.\nDefault: true",
           "type": "boolean",
-          "default": false
+          "default": true
         },
         "sort_order": {
           "description": "How to sort the open editors list.\nDefault: tab_order",

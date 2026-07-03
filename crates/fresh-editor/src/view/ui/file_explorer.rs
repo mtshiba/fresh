@@ -104,14 +104,10 @@ impl FileExplorerRenderer {
         let content_height = area.height.saturating_sub(2) as usize;
         let open_editors_visible_count =
             Self::open_editors_visible_count(content_height, open_editors, config);
-        let open_editors_height = if open_editors_visible_count > 0 {
-            open_editors_visible_count + 1
-        } else {
-            0
-        };
+        let tree_top_offset = Self::tree_top_offset(open_editors_visible_count);
         // Viewport height drives scrolling math AND the web projection's visible
         // window, so it must be set on every render regardless of `draw`.
-        let viewport_height_pre = content_height.saturating_sub(open_editors_height);
+        let viewport_height_pre = content_height.saturating_sub(tree_top_offset);
         view.set_viewport_height(viewport_height_pre);
         if !draw {
             return;
@@ -159,8 +155,7 @@ impl FileExplorerRenderer {
         let multi_selection = view.multi_selection();
 
         // Create list items for the Open Editors section and visible tree nodes.
-        let mut items: Vec<ListItem> =
-            Vec::with_capacity(open_editors_height + visible_items.len());
+        let mut items: Vec<ListItem> = Vec::with_capacity(tree_top_offset + visible_items.len());
         if open_editors_visible_count > 0 {
             items.push(Self::render_open_editors_header(theme));
             items.extend(
@@ -169,6 +164,7 @@ impl FileExplorerRenderer {
                     .take(open_editors_visible_count)
                     .map(|entry| Self::render_open_editor(entry, config, theme)),
             );
+            items.push(Self::render_file_tree_header(theme));
         }
         items.extend(
             visible_items
@@ -278,7 +274,7 @@ impl FileExplorerRenderer {
         if let Some(selected) = selected_index {
             if selected >= scroll_offset && selected < scroll_offset + viewport_height {
                 // Selected item is in the visible range
-                list_state.select(Some(open_editors_height + selected - scroll_offset));
+                list_state.select(Some(tree_top_offset + selected - scroll_offset));
             }
         }
 
@@ -288,7 +284,7 @@ impl FileExplorerRenderer {
         // background, blurred → current-line background).
         if let Some(selected) = selected_index {
             if selected >= scroll_offset && selected < scroll_offset + viewport_height {
-                let row = area.y + 1 + (open_editors_height + selected - scroll_offset) as u16;
+                let row = area.y + 1 + (tree_top_offset + selected - scroll_offset) as u16;
                 let inner_x = area.x + 1;
                 let inner_w = area.width.saturating_sub(2);
                 let bg_key = if is_focused {
@@ -346,8 +342,7 @@ impl FileExplorerRenderer {
                 if selected >= scroll_offset && selected < scroll_offset + viewport_height {
                     // Position at the left edge of the selected row (after border)
                     let cursor_x = area.x + 1;
-                    let cursor_y =
-                        area.y + 1 + (open_editors_height + selected - scroll_offset) as u16;
+                    let cursor_y = area.y + 1 + (tree_top_offset + selected - scroll_offset) as u16;
 
                     // Render a cursor indicator character that the hardware cursor will blink over
                     let cursor_indicator = ratatui::widgets::Paragraph::new("▌")
@@ -376,17 +371,38 @@ impl FileExplorerRenderer {
         } else {
             configured_limit.min(open_editors.len())
         };
-        limit.min(content_height.saturating_sub(1))
+        limit.min(content_height.saturating_sub(2))
+    }
+
+    pub(crate) fn open_editors_section_height(open_editors_visible_count: usize) -> usize {
+        if open_editors_visible_count > 0 {
+            open_editors_visible_count + 1
+        } else {
+            0
+        }
+    }
+
+    pub(crate) fn tree_top_offset(open_editors_visible_count: usize) -> usize {
+        Self::open_editors_section_height(open_editors_visible_count)
+            + usize::from(open_editors_visible_count > 0)
     }
 
     fn render_open_editors_header(theme: &Theme) -> ListItem<'static> {
+        Self::render_section_header("OPEN EDITORS", theme)
+    }
+
+    fn render_file_tree_header(theme: &Theme) -> ListItem<'static> {
+        Self::render_section_header("FILES", theme)
+    }
+
+    fn render_section_header(label: &'static str, theme: &Theme) -> ListItem<'static> {
         ListItem::new(Line::from(vec![Span::styled(
-            "OPEN EDITORS",
+            label,
             Style::default()
                 .fg(theme.line_number_fg)
                 .add_modifier(Modifier::BOLD),
         )]))
-        .style(Style::default().bg(theme.editor_bg))
+        .style(Style::default().bg(theme.current_line_bg))
     }
 
     fn render_open_editor(

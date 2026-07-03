@@ -107,6 +107,27 @@ const fx = await scene(page);
 check('file explorer is a native tree in the scene', !!(fx.regions.fileExplorer && fx.regions.fileExplorer.rows.length > 0), 'rows=' + ((fx.regions.fileExplorer && fx.regions.fileExplorer.rows.length) || 0));
 check('explorer rendered as native .fx-row', (await page.locator('.fileexplorer .fx-row').count()) >= 1);
 check('NO svg/cells inside the explorer', (await page.locator('.fileexplorer svg').count()) === 0);
+if ((fx.regions.fileExplorer.openEditors || []).length) {
+  check('explorer separates Open Editors from the file tree',
+    (await page.locator('.fileexplorer .fx-section-title', { hasText: 'FILES' }).count()) >= 1);
+  const filesBg = await page.locator('.fileexplorer .fx-section-title', { hasText: 'FILES' })
+    .first()
+    .evaluate(el => getComputedStyle(el).backgroundColor);
+  const listBg = await page.locator('.fileexplorer .fx-list')
+    .evaluate(el => getComputedStyle(el).backgroundColor);
+  check('file tree section header has a distinct background',
+    filesBg !== listBg,
+    'FILES bg=' + filesBg + ' list bg=' + listBg);
+  if (fx.regions.fileExplorer.rows.length > 1) {
+    const expectedSelected = (fx.regions.fileExplorer.scrollOffset || 0) + 1;
+    await page.locator('.fileexplorer .fx-row:not(.open-editor)').nth(1).click();
+    await page.waitForTimeout(200);
+    const fxc = await scene(page);
+    check('file tree click accounts for Open Editors section rows',
+      fxc.regions.fileExplorer && fxc.regions.fileExplorer.selected === expectedSelected,
+      'selected=' + (fxc.regions.fileExplorer && fxc.regions.fileExplorer.selected) + ' expected=' + expectedSelected);
+  }
+}
 await page.screenshot({ path: `${SHOTS}/25-native-explorer.png` });
 
 console.log('\n[workspace-trust dialog = native modal, NOT cells]');

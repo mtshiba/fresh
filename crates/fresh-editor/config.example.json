@@ -35,7 +35,7 @@
     "custom_ignore_patterns": [],
     "width": 0.3,
     "open_editors": {
-      "enabled": false,
+      "enabled": true,
       "sort_order": "tab_order",
       "max_visible": 0,
       "show_modified_marker": true,

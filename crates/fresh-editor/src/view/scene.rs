@@ -682,7 +682,7 @@ impl Editor {
         })
     }
 
-    pub(crate) fn file_explorer_open_editors_height(&self, content_height: usize) -> usize {
+    pub(crate) fn file_explorer_tree_top_offset(&self, content_height: usize) -> usize {
         let entries = self.file_explorer_open_editors();
         let visible =
             crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_visible_count(
@@ -690,11 +690,7 @@ impl Editor {
                 &entries,
                 &self.config().file_explorer,
             );
-        if visible > 0 {
-            visible + 1
-        } else {
-            0
-        }
+        crate::view::ui::file_explorer::FileExplorerRenderer::tree_top_offset(visible)
     }
 
     /// Semantic file-explorer sidebar: the flattened visible tree rows (the same

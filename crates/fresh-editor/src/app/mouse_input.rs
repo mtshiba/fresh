@@ -1146,11 +1146,10 @@ impl Editor {
                 // Determine which item is at this row
                 if let Some(explorer) = self.file_explorer().as_ref() {
                     let content_height = explorer_area.height.saturating_sub(2) as usize;
-                    let open_editors_height =
-                        self.file_explorer_open_editors_height(content_height);
+                    let tree_top_offset = self.file_explorer_tree_top_offset(content_height);
                     let relative_row_raw = row.saturating_sub(content_start_y) as usize;
-                    if relative_row_raw >= open_editors_height {
-                        let relative_row = relative_row_raw - open_editors_height;
+                    if relative_row_raw >= tree_top_offset {
+                        let relative_row = relative_row_raw - tree_top_offset;
                         let scroll_offset = explorer.get_scroll_offset();
                         let item_index = relative_row + scroll_offset;
                         let display_nodes = explorer.get_display_nodes();
@@ -1374,12 +1373,15 @@ impl Editor {
                         &open_editors,
                         &self.config.file_explorer,
                     );
-                let open_editors_height = if open_editors_visible_count > 0 {
-                    open_editors_visible_count + 1
-                } else {
-                    0
-                };
-                if (relative_row as usize) < open_editors_height {
+                let open_editors_section_height =
+                    crate::view::ui::file_explorer::FileExplorerRenderer::open_editors_section_height(
+                        open_editors_visible_count,
+                    );
+                let tree_top_offset =
+                    crate::view::ui::file_explorer::FileExplorerRenderer::tree_top_offset(
+                        open_editors_visible_count,
+                    );
+                if (relative_row as usize) < open_editors_section_height {
                     if relative_row > 0 {
                         let editor_index = relative_row as usize - 1;
                         if let Some(entry) = open_editors.get(editor_index) {
@@ -1390,6 +1392,9 @@ impl Editor {
                             );
                         }
                     }
+                    return Ok(());
+                }
+                if (relative_row as usize) < tree_top_offset {
                     return Ok(());
                 }
                 // Open file and focus editor (via file_explorer_open_file which calls focus_editor)
@@ -3374,13 +3379,13 @@ impl Editor {
             {
                 let relative_row = row.saturating_sub(explorer_area.y + 1);
                 let content_height = explorer_area.height.saturating_sub(2) as usize;
-                let open_editors_height = self.file_explorer_open_editors_height(content_height);
-                if (relative_row as usize) < open_editors_height {
+                let tree_top_offset = self.file_explorer_tree_top_offset(content_height);
+                if (relative_row as usize) < tree_top_offset {
                     self.active_window_mut().tab_context_menu = None;
                     self.active_window_mut().file_explorer_context_menu = None;
                     return Ok(());
                 }
-                let relative_row = relative_row.saturating_sub(open_editors_height as u16);
+                let relative_row = relative_row.saturating_sub(tree_top_offset as u16);
                 let (is_multi, is_root_selected) =
                     if let Some(explorer) = self.file_explorer_mut().as_mut() {
                         let display_nodes = explorer.get_display_nodes();

@@ -112,6 +112,7 @@
   .palette .ptitle{padding:6px 12px;color:var(--muted);font-size:11px;border-bottom:1px solid #3a3a3a}
   .fileexplorer{background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;font-size:12px}
   .fileexplorer .fx-title{padding:2px 8px;color:var(--muted);text-transform:uppercase;font-size:11px;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto}
+  .fileexplorer .fx-section-title{background:var(--bg3)}
   .fileexplorer .fx-list{overflow:auto;flex:1}
   .fileexplorer .fx-row{display:flex;align-items:center;gap:4px;padding:0 6px;white-space:nowrap;cursor:default;color:var(--fg);line-height:1.5}
   .fileexplorer .fx-row.sel{background:var(--menuhi);color:#fff}
@@ -1413,7 +1414,7 @@ function fileExplorerEl(fe){
   const showOpenEditorPreviewMarker=fe.openEditorsShowPreviewMarker!==false;
   const showOpenEditorPaths=fe.openEditorsShowPaths!==false;
   if(editors.length){
-    const header=div("fx-title"); header.textContent="OPEN EDITORS"; list.appendChild(header);
+    const header=div("fx-title fx-section-title"); header.textContent="OPEN EDITORS"; list.appendChild(header);
     openRows=1;
     for(const ed of editors){
       const row=div("fx-row open-editor"+(ed.active?" active":""));
@@ -1436,8 +1437,10 @@ function fileExplorerEl(fe){
       list.appendChild(row);
       openRows++;
     }
+    const filesHeader=div("fx-title fx-section-title"); filesHeader.textContent="FILES"; list.appendChild(filesHeader);
+    openRows++;
   }
-  const n=Math.max(0,(fe.viewportHeight||fe.rect.h)), start=fe.scrollOffset||0;
+  const n=Math.max(0,(fe.viewportHeight ?? fe.rect.h)), start=fe.scrollOffset||0;
   for(let j=0;j<n;j++){
     const idx=start+j, r=fe.rows[idx]; if(!r) break;
     const row=div("fx-row"+(idx===fe.selected?" sel":""));
