@@ -166,6 +166,7 @@ impl NewTabMenu {
 /// File explorer context menu items
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileExplorerContextMenuItem {
+    OpenToSide,
     NewFile,
     NewDirectory,
     Rename,
@@ -174,8 +175,13 @@ pub enum FileExplorerContextMenuItem {
     Paste,
     Duplicate,
     Delete,
+    CopyPath,
     CopyFullPath,
     CopyRelativePath,
+    Close,
+    CloseOthers,
+    CloseSaved,
+    CloseAll,
 }
 
 impl FileExplorerContextMenuItem {
@@ -220,8 +226,21 @@ impl FileExplorerContextMenuItem {
         &[Self::NewFile, Self::NewDirectory, Self::Paste]
     }
 
+    pub fn open_editor() -> &'static [Self] {
+        &[
+            Self::OpenToSide,
+            Self::CopyPath,
+            Self::CopyRelativePath,
+            Self::Close,
+            Self::CloseOthers,
+            Self::CloseSaved,
+            Self::CloseAll,
+        ]
+    }
+
     pub fn label(&self) -> String {
         match self {
+            Self::OpenToSide => t!("explorer.context.open_to_side").to_string(),
             Self::NewFile => t!("explorer.context.new_file").to_string(),
             Self::NewDirectory => t!("explorer.context.new_directory").to_string(),
             Self::Rename => t!("explorer.context.rename").to_string(),
@@ -230,10 +249,28 @@ impl FileExplorerContextMenuItem {
             Self::Paste => t!("explorer.context.paste").to_string(),
             Self::Duplicate => t!("explorer.context.duplicate").to_string(),
             Self::Delete => t!("explorer.context.delete").to_string(),
+            Self::CopyPath => t!("explorer.context.copy_path").to_string(),
             Self::CopyFullPath => t!("explorer.context.copy_full_path").to_string(),
             Self::CopyRelativePath => t!("explorer.context.copy_relative_path").to_string(),
+            Self::Close => t!("tab.close").to_string(),
+            Self::CloseOthers => t!("tab.close_others").to_string(),
+            Self::CloseSaved => t!("explorer.context.close_saved").to_string(),
+            Self::CloseAll => t!("tab.close_all").to_string(),
         }
     }
+}
+
+/// Target behind a file-explorer context menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileExplorerContextMenuTarget {
+    Tree {
+        is_multi_selection: bool,
+        is_root_selected: bool,
+    },
+    OpenEditor {
+        split_id: LeafId,
+        buffer_id: BufferId,
+    },
 }
 
 /// State for file explorer context menu (right-click popup in the file explorer)
@@ -243,10 +280,8 @@ pub struct FileExplorerContextMenu {
     pub position: (u16, u16),
     /// Currently highlighted menu item index
     pub highlighted: usize,
-    /// Whether the menu was opened with multiple items selected
-    pub is_multi_selection: bool,
-    /// Whether the sole selected node is the project root
-    pub is_root_selected: bool,
+    /// The item class this menu should act on.
+    pub target: FileExplorerContextMenuTarget,
 }
 
 impl FileExplorerContextMenu {
@@ -254,18 +289,38 @@ impl FileExplorerContextMenu {
         Self {
             position: (x, y),
             highlighted: 0,
-            is_multi_selection,
-            is_root_selected,
+            target: FileExplorerContextMenuTarget::Tree {
+                is_multi_selection,
+                is_root_selected,
+            },
+        }
+    }
+
+    pub fn new_open_editor(x: u16, y: u16, split_id: LeafId, buffer_id: BufferId) -> Self {
+        Self {
+            position: (x, y),
+            highlighted: 0,
+            target: FileExplorerContextMenuTarget::OpenEditor {
+                split_id,
+                buffer_id,
+            },
         }
     }
 
     pub fn items(&self) -> &'static [FileExplorerContextMenuItem] {
-        if self.is_multi_selection {
-            FileExplorerContextMenuItem::multi_selection()
-        } else if self.is_root_selected {
-            FileExplorerContextMenuItem::root_single_selection()
-        } else {
-            FileExplorerContextMenuItem::all()
+        match self.target {
+            FileExplorerContextMenuTarget::Tree {
+                is_multi_selection: true,
+                ..
+            } => FileExplorerContextMenuItem::multi_selection(),
+            FileExplorerContextMenuTarget::Tree {
+                is_root_selected: true,
+                ..
+            } => FileExplorerContextMenuItem::root_single_selection(),
+            FileExplorerContextMenuTarget::Tree { .. } => FileExplorerContextMenuItem::all(),
+            FileExplorerContextMenuTarget::OpenEditor { .. } => {
+                FileExplorerContextMenuItem::open_editor()
+            }
         }
     }
 

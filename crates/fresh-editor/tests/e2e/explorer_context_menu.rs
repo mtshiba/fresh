@@ -1,5 +1,6 @@
 use crate::common::harness::EditorTestHarness;
 use crossterm::event::{KeyCode, KeyModifiers};
+use fresh::config::Config;
 use std::fs;
 
 // ── coordinate helpers ───────────────────────────────────────────────────────
@@ -28,8 +29,14 @@ fn context_menu_visible(h: &EditorTestHarness) -> bool {
 
 // ── open helper ──────────────────────────────────────────────────────────────
 
+fn harness_with_temp_project() -> EditorTestHarness {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = false;
+    EditorTestHarness::with_temp_project_and_config(100, 30, config).unwrap()
+}
+
 fn harness_with_explorer() -> EditorTestHarness {
-    let mut h = EditorTestHarness::with_temp_project(100, 30).unwrap();
+    let mut h = harness_with_temp_project();
     h.editor_mut().focus_file_explorer();
     h.wait_for_file_explorer().unwrap();
     h.render().unwrap(); // populate cached_layout.file_explorer_area
@@ -117,7 +124,7 @@ fn test_right_click_title_row_no_menu() {
 /// produce a context menu.
 #[test]
 fn test_no_menu_when_explorer_closed() {
-    let mut h = EditorTestHarness::with_temp_project(100, 30).unwrap();
+    let mut h = harness_with_temp_project();
     // Explorer is not open; focus_file_explorer is NOT called.
     h.render().unwrap();
 
@@ -134,7 +141,7 @@ fn test_no_menu_when_explorer_closed() {
 /// Right-clicking on a file node selects it (cursor moves to it).
 #[test]
 fn test_right_click_selects_node() {
-    let mut h = EditorTestHarness::with_temp_project(100, 30).unwrap();
+    let mut h = harness_with_temp_project();
     let root = h.project_dir().unwrap();
     fs::write(root.join("target.txt"), "data").unwrap();
 
@@ -158,7 +165,7 @@ fn test_right_click_selects_node() {
 /// Clicking "Copy" in the context menu copies the selected file.
 #[test]
 fn test_context_menu_copy_action() {
-    let mut h = EditorTestHarness::with_temp_project(100, 30).unwrap();
+    let mut h = harness_with_temp_project();
     let root = h.project_dir().unwrap();
     fs::write(root.join("file_to_copy.txt"), "content").unwrap();
 
@@ -186,7 +193,7 @@ fn test_context_menu_copy_action() {
 /// Clicking "Cut" in the context menu marks the file for cut.
 #[test]
 fn test_context_menu_cut_action() {
-    let mut h = EditorTestHarness::with_temp_project(100, 30).unwrap();
+    let mut h = harness_with_temp_project();
     let root = h.project_dir().unwrap();
     fs::write(root.join("file_to_cut.txt"), "content").unwrap();
 
@@ -273,7 +280,7 @@ fn test_context_menu_new_directory_action() {
 /// Clicking "Delete" in the context menu triggers the delete confirmation.
 #[test]
 fn test_context_menu_delete_action() {
-    let mut h = EditorTestHarness::with_temp_project(100, 30).unwrap();
+    let mut h = harness_with_temp_project();
     let root = h.project_dir().unwrap();
     fs::write(root.join("to_delete.txt"), "bye").unwrap();
 
@@ -317,7 +324,7 @@ fn test_context_menu_delete_action() {
 /// Clicking "Rename" in the context menu triggers the rename prompt.
 #[test]
 fn test_context_menu_rename_action() {
-    let mut h = EditorTestHarness::with_temp_project(100, 30).unwrap();
+    let mut h = harness_with_temp_project();
     let root = h.project_dir().unwrap();
     fs::write(root.join("to_rename.txt"), "content").unwrap();
 
@@ -499,7 +506,7 @@ fn test_second_right_click_replaces_menu() {
 /// shows Cut, Copy, Paste, Delete — not New File, New Directory, or Rename.
 #[test]
 fn test_multi_selection_hides_create_and_rename() {
-    let mut h = EditorTestHarness::with_temp_project(100, 30).unwrap();
+    let mut h = harness_with_temp_project();
     let root = h.project_dir().unwrap();
     fs::write(root.join("alpha.txt"), "a").unwrap();
     fs::write(root.join("beta.txt"), "b").unwrap();
@@ -562,7 +569,7 @@ fn test_multi_selection_hides_create_and_rename() {
 /// Ctrl+A selects all nodes; the context menu then uses the multi-selection layout.
 #[test]
 fn test_select_all_triggers_multi_selection_menu() {
-    let mut h = EditorTestHarness::with_temp_project(100, 30).unwrap();
+    let mut h = harness_with_temp_project();
     let root = h.project_dir().unwrap();
     fs::write(root.join("one.txt"), "1").unwrap();
     fs::write(root.join("two.txt"), "2").unwrap();

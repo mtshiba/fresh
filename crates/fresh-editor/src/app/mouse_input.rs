@@ -3389,8 +3389,37 @@ impl Editor {
             {
                 let relative_row = row.saturating_sub(explorer_area.y + 1);
                 let content_height = explorer_area.height.saturating_sub(2) as usize;
-                let layout = self.file_explorer_section_layout(content_height);
-                if (relative_row as usize) < layout.tree_top_offset
+                let open_editors = self.file_explorer_open_editors();
+                let Some(explorer_view) = self.file_explorer() else {
+                    return Ok(());
+                };
+                let layout = crate::view::ui::file_explorer::FileExplorerRenderer::section_layout(
+                    content_height,
+                    &open_editors,
+                    &self.config.file_explorer,
+                    explorer_view.open_editors_collapsed(),
+                );
+                if (relative_row as usize) < layout.open_editors_interactive_height() {
+                    self.active_window_mut().tab_context_menu = None;
+                    self.active_window_mut().file_explorer_context_menu = None;
+                    if (relative_row as usize) >= layout.open_editors_header_height {
+                        let editor_index =
+                            relative_row as usize - layout.open_editors_header_height;
+                        if let Some(entry) = open_editors.get(editor_index) {
+                            self.active_window_mut().key_context =
+                                crate::input::keybindings::KeyContext::FileExplorer;
+                            self.active_window_mut().file_explorer_context_menu =
+                                Some(super::types::FileExplorerContextMenu::new_open_editor(
+                                    col,
+                                    row + 1,
+                                    entry.split_id,
+                                    entry.buffer_id,
+                                ));
+                        }
+                    }
+                    return Ok(());
+                }
+                if (relative_row as usize) < layout.open_editors_section_height()
                     || layout.tree_viewport_height == 0
                 {
                     self.active_window_mut().tab_context_menu = None;
@@ -3722,15 +3751,12 @@ impl Editor {
                 Some(Ok(()))
             }
             KeyCode::Enter => {
-                let item = {
-                    let menu = self
-                        .active_window_mut()
-                        .file_explorer_context_menu
-                        .as_ref()?;
-                    menu.items()[menu.highlighted]
+                let selected = {
+                    let menu = self.active_window().file_explorer_context_menu.as_ref()?;
+                    (menu.items()[menu.highlighted], menu.target)
                 };
                 self.active_window_mut().file_explorer_context_menu = None;
-                self.execute_file_explorer_context_menu_action(item);
+                self.execute_file_explorer_context_menu_action(selected.0, selected.1);
                 Some(Ok(()))
             }
             KeyCode::Esc => {
@@ -3750,7 +3776,10 @@ impl Editor {
         // Extract all needed values while the immutable borrow is live, then mutate.
         let frame_w = self.active_chrome().last_frame.width;
         let frame_h = self.active_chrome().last_frame.height;
-        let clicked_item: Option<super::types::FileExplorerContextMenuItem> = {
+        let clicked_item: Option<(
+            super::types::FileExplorerContextMenuItem,
+            super::types::FileExplorerContextMenuTarget,
+        )> = {
             let menu = self.active_window().file_explorer_context_menu.as_ref()?;
             let (menu_x, menu_y) = menu.clamped_position(frame_w, frame_h);
             let menu_width = super::types::FILE_EXPLORER_CONTEXT_MENU_WIDTH;
@@ -3770,12 +3799,12 @@ impl Editor {
             }
 
             let item_idx = (row - menu_y - 1) as usize;
-            menu.items().get(item_idx).copied()
+            menu.items().get(item_idx).map(|&item| (item, menu.target))
         };
 
         self.active_window_mut().file_explorer_context_menu = None;
-        if let Some(item) = clicked_item {
-            self.execute_file_explorer_context_menu_action(item);
+        if let Some((item, target)) = clicked_item {
+            self.execute_file_explorer_context_menu_action(item, target);
         }
         Some(Ok(()))
     }
@@ -3783,19 +3812,71 @@ impl Editor {
     fn execute_file_explorer_context_menu_action(
         &mut self,
         item: super::types::FileExplorerContextMenuItem,
+        target: super::types::FileExplorerContextMenuTarget,
     ) {
-        use super::types::FileExplorerContextMenuItem;
-        match item {
-            FileExplorerContextMenuItem::NewFile => self.file_explorer_new_file(),
-            FileExplorerContextMenuItem::NewDirectory => self.file_explorer_new_directory(),
-            FileExplorerContextMenuItem::Rename => self.file_explorer_rename(),
-            FileExplorerContextMenuItem::Cut => self.active_window_mut().file_explorer_cut(),
-            FileExplorerContextMenuItem::Copy => self.active_window_mut().file_explorer_copy(),
-            FileExplorerContextMenuItem::Paste => self.file_explorer_paste(),
-            FileExplorerContextMenuItem::Duplicate => self.file_explorer_duplicate(),
-            FileExplorerContextMenuItem::Delete => self.file_explorer_delete(),
-            FileExplorerContextMenuItem::CopyFullPath => self.file_explorer_copy_path(false),
-            FileExplorerContextMenuItem::CopyRelativePath => self.file_explorer_copy_path(true),
+        use super::types::{FileExplorerContextMenuItem, FileExplorerContextMenuTarget};
+        match target {
+            FileExplorerContextMenuTarget::Tree { .. } => match item {
+                FileExplorerContextMenuItem::NewFile => self.file_explorer_new_file(),
+                FileExplorerContextMenuItem::NewDirectory => self.file_explorer_new_directory(),
+                FileExplorerContextMenuItem::Rename => self.file_explorer_rename(),
+                FileExplorerContextMenuItem::Cut => self.active_window_mut().file_explorer_cut(),
+                FileExplorerContextMenuItem::Copy => self.active_window_mut().file_explorer_copy(),
+                FileExplorerContextMenuItem::Paste => self.file_explorer_paste(),
+                FileExplorerContextMenuItem::Duplicate => self.file_explorer_duplicate(),
+                FileExplorerContextMenuItem::Delete => self.file_explorer_delete(),
+                FileExplorerContextMenuItem::CopyFullPath => self.file_explorer_copy_path(false),
+                FileExplorerContextMenuItem::CopyRelativePath => self.file_explorer_copy_path(true),
+                FileExplorerContextMenuItem::OpenToSide
+                | FileExplorerContextMenuItem::CopyPath
+                | FileExplorerContextMenuItem::Close
+                | FileExplorerContextMenuItem::CloseOthers
+                | FileExplorerContextMenuItem::CloseSaved
+                | FileExplorerContextMenuItem::CloseAll => {}
+            },
+            FileExplorerContextMenuTarget::OpenEditor {
+                split_id,
+                buffer_id,
+            } => match item {
+                FileExplorerContextMenuItem::OpenToSide => {
+                    self.focus_split(split_id, buffer_id);
+                    self.split_pane_vertical();
+                }
+                FileExplorerContextMenuItem::CopyPath => self.copy_buffer_path(buffer_id, false),
+                FileExplorerContextMenuItem::CopyRelativePath => {
+                    self.copy_buffer_path(buffer_id, true)
+                }
+                FileExplorerContextMenuItem::Close => {
+                    self.file_explorer_close_open_editor(split_id, buffer_id);
+                }
+                FileExplorerContextMenuItem::CloseOthers => {
+                    self.close_other_tabs_in_split(buffer_id, split_id);
+                    if self.file_explorer_visible() {
+                        self.take_focus_for_file_explorer();
+                    }
+                }
+                FileExplorerContextMenuItem::CloseSaved => {
+                    self.close_saved_tabs_in_split(split_id);
+                    if self.file_explorer_visible() {
+                        self.take_focus_for_file_explorer();
+                    }
+                }
+                FileExplorerContextMenuItem::CloseAll => {
+                    self.close_all_tabs_in_split(split_id);
+                    if self.file_explorer_visible() {
+                        self.take_focus_for_file_explorer();
+                    }
+                }
+                FileExplorerContextMenuItem::NewFile
+                | FileExplorerContextMenuItem::NewDirectory
+                | FileExplorerContextMenuItem::Rename
+                | FileExplorerContextMenuItem::Cut
+                | FileExplorerContextMenuItem::Copy
+                | FileExplorerContextMenuItem::Paste
+                | FileExplorerContextMenuItem::Duplicate
+                | FileExplorerContextMenuItem::Delete
+                | FileExplorerContextMenuItem::CopyFullPath => {}
+            },
         }
     }
 

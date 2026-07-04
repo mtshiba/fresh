@@ -862,6 +862,43 @@ impl Editor {
         self.set_batch_close_status_message(closed, skipped_modified);
     }
 
+    /// Close saved tabs in one split, leaving modified tabs open.
+    pub fn close_saved_tabs_in_split(&mut self, split_id: LeafId) {
+        let targets: Vec<_> = self
+            .windows
+            .get(&self.active_window)
+            .and_then(|w| w.buffers.splits())
+            .and_then(|(_, view_states)| view_states.get(&split_id))
+            .map(|view_state| view_state.buffer_tab_ids_vec())
+            .unwrap_or_default();
+
+        let mut closed = 0;
+        let mut skipped_modified = 0;
+
+        for buffer_id in targets {
+            let is_modified = self
+                .windows
+                .get(&self.active_window)
+                .map(|w| &w.buffers)
+                .and_then(|buffers| buffers.get(&buffer_id))
+                .map(|state| state.buffer.is_modified())
+                .unwrap_or(false);
+            if is_modified {
+                skipped_modified += 1;
+                continue;
+            }
+
+            if self.close_tab_in_split_silent(buffer_id, split_id) {
+                closed += 1;
+            } else {
+                skipped_modified += 1;
+            }
+        }
+
+        self.reseat_tab_scroll_for_split(split_id);
+        self.set_batch_close_status_message(closed, skipped_modified);
+    }
+
     /// Re-pin a split's tab-scroll offset around its currently-active buffer.
     ///
     /// Batch closes (Close Others / Close to Right / Close to Left / Close All)

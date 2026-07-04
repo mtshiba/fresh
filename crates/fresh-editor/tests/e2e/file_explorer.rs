@@ -73,6 +73,25 @@ fn split_vertically(harness: &mut EditorTestHarness) {
     harness.render().unwrap();
 }
 
+fn click_open_editor_context_menu_item(
+    harness: &mut EditorTestHarness,
+    editor_name: &str,
+    item_label: &str,
+) {
+    harness.render().unwrap();
+    let screen = harness.screen_to_string();
+    let (editor_col, editor_row) = find_after_marker(&screen, "OPEN EDITORS", editor_name)
+        .unwrap_or_else(|| panic!("{editor_name} Open Editors row should be visible:\n{screen}"));
+    harness.mouse_right_click(editor_col, editor_row).unwrap();
+    harness.render().unwrap();
+    let menu_screen = harness.screen_to_string();
+    let (item_col, item_row) = harness.find_text_on_screen(item_label).unwrap_or_else(|| {
+        panic!("Open Editors context menu should contain {item_label:?}:\n{menu_screen}")
+    });
+    harness.mouse_click(item_col, item_row).unwrap();
+    harness.render().unwrap();
+}
+
 /// Test file explorer toggle
 #[test]
 fn test_file_explorer_toggle() {
@@ -480,6 +499,395 @@ fn test_file_explorer_open_editors_pane_shows_modified_marker_by_default() {
 }
 
 #[test]
+fn test_file_explorer_open_editors_right_click_shows_editor_menu_without_file_mutations() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let alpha = project_root.join("alpha.txt");
+    fs::write(&alpha, "ALPHA-OPEN-EDITOR-CONTEXT\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (alpha_col, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("alpha Open Editors row should be visible:\n{screen}"));
+    harness.mouse_right_click(alpha_col, alpha_row).unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    for item in [
+        "Open to Side",
+        "Copy Path",
+        "Copy Relative Path",
+        "Close",
+        "Close Others",
+        "Close Saved",
+        "Close All",
+    ] {
+        assert!(
+            screen.contains(item),
+            "Open Editors context menu should expose {item:?}:\n{screen}"
+        );
+    }
+    for item in [
+        "New File",
+        "New Directory",
+        "New Folder",
+        "Rename",
+        "Delete",
+        "Duplicate",
+        "Cut",
+        "Paste",
+    ] {
+        assert!(
+            !screen.contains(item),
+            "Open Editors context menu must not expose file-tree mutation action {item:?}:\n{screen}"
+        );
+    }
+}
+
+#[test]
+fn test_file_explorer_open_editors_copy_path_from_context_menu() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let nested_dir = project_root.join("nested");
+    fs::create_dir(&nested_dir).unwrap();
+    let alpha = nested_dir.join("alpha.txt");
+    fs::write(&alpha, "ALPHA-OPEN-EDITOR-COPY-FULL-PATH\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    let expected = harness
+        .editor()
+        .active_state()
+        .buffer
+        .file_path()
+        .expect("opened buffer should have a file path")
+        .to_string_lossy()
+        .into_owned();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.editor_mut().set_clipboard_for_test(String::new());
+
+    click_open_editor_context_menu_item(&mut harness, "alpha.txt", "Copy Path");
+
+    assert_eq!(
+        harness.editor().clipboard_content_for_test(),
+        expected,
+        "Copy Path should copy the Open Editors row buffer's absolute path"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_copy_relative_path_from_context_menu() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let nested_dir = project_root.join("nested");
+    fs::create_dir(&nested_dir).unwrap();
+    let alpha = nested_dir.join("alpha.txt");
+    fs::write(&alpha, "ALPHA-OPEN-EDITOR-COPY-PATH\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let buffer_path = harness
+        .editor()
+        .active_state()
+        .buffer
+        .file_path()
+        .expect("opened buffer should have a file path")
+        .to_path_buf();
+    let expected = buffer_path
+        .strip_prefix(harness.editor().working_dir())
+        .expect("opened buffer should live under the working dir")
+        .to_string_lossy()
+        .into_owned();
+
+    harness.editor_mut().set_clipboard_for_test(String::new());
+    let screen = harness.screen_to_string();
+    let (alpha_col, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("alpha Open Editors row should be visible:\n{screen}"));
+    harness.mouse_right_click(alpha_col, alpha_row).unwrap();
+    harness.render().unwrap();
+    let (copy_col, copy_row) = harness
+        .find_text_on_screen("Copy Relative Path")
+        .expect("Open Editors context menu should contain Copy Relative Path");
+    harness.mouse_click(copy_col, copy_row).unwrap();
+    harness.render().unwrap();
+
+    assert_eq!(
+        harness.editor().clipboard_content_for_test(),
+        expected,
+        "Copy Relative Path should copy the Open Editors row buffer path"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_context_menu_close_others_keeps_selected_editor() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let root_name = project_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    let gamma = project_root.join("gamma.txt");
+    fs::write(&alpha, "ALPHA-CLOSE-OTHERS\n").unwrap();
+    fs::write(&beta, "BETA-KEEP-OPEN\n").unwrap();
+    fs::write(&gamma, "GAMMA-CLOSE-OTHERS\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.open_file(&beta).unwrap();
+    let beta_buffer = harness.editor().active_buffer();
+    harness.open_file(&gamma).unwrap();
+    let split_id = harness.editor().get_active_split();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+
+    click_open_editor_context_menu_item(&mut harness, "beta.txt", "Close Others");
+
+    let screen = harness.screen_to_string();
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "beta.txt").is_some(),
+        "Close Others should keep the selected Open Editors row:\n{screen}"
+    );
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "alpha.txt").is_none(),
+        "Close Others should close earlier saved editors:\n{screen}"
+    );
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "gamma.txt").is_none(),
+        "Close Others should close later saved editors:\n{screen}"
+    );
+    assert_eq!(
+        harness.editor().get_split_tabs(split_id),
+        vec![beta_buffer],
+        "Close Others should leave only the selected buffer tab in the split"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_context_menu_close_all_closes_split_tabs() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let root_name = project_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    fs::write(&alpha, "ALPHA-CLOSE-ALL\n").unwrap();
+    fs::write(&beta, "BETA-CLOSE-ALL\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    let alpha_buffer = harness.editor().active_buffer();
+    harness.open_file(&beta).unwrap();
+    let beta_buffer = harness.editor().active_buffer();
+    let split_id = harness.editor().get_active_split();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+
+    click_open_editor_context_menu_item(&mut harness, "alpha.txt", "Close All");
+
+    let split_tabs = harness.editor().get_split_tabs(split_id);
+    assert!(
+        !split_tabs.contains(&alpha_buffer) && !split_tabs.contains(&beta_buffer),
+        "Close All should remove all saved buffer tabs from the target split; remaining tabs: {split_tabs:?}"
+    );
+    let screen = harness.screen_to_string();
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "alpha.txt").is_none(),
+        "Close All should remove alpha.txt from Open Editors:\n{screen}"
+    );
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "beta.txt").is_none(),
+        "Close All should remove beta.txt from Open Editors:\n{screen}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_context_menu_close_closes_selected_editor() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let root_name = project_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    fs::write(&alpha, "ALPHA-CLOSE-OPEN-EDITOR\n").unwrap();
+    fs::write(&beta, "BETA-STAYS-OPEN\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.open_file(&beta).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (alpha_col, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("alpha Open Editors row should be visible:\n{screen}"));
+    harness.mouse_right_click(alpha_col, alpha_row).unwrap();
+    harness.render().unwrap();
+    let (close_col, close_row) = harness
+        .find_text_on_screen("Close")
+        .expect("Open Editors context menu should contain Close");
+    harness.mouse_click(close_col, close_row).unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "alpha.txt").is_none(),
+        "Close should remove alpha.txt from the Open Editors section:\n{screen}"
+    );
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "beta.txt").is_some(),
+        "Close should leave other open editors alone:\n{screen}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_context_menu_open_to_side_splits_selected_editor() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let alpha = project_root.join("alpha.txt");
+    fs::write(&alpha, "ALPHA-OPEN-TO-SIDE\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    let alpha_buffer = harness.editor().active_buffer();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+    assert_eq!(harness.editor().get_split_count(), 1);
+
+    let screen = harness.screen_to_string();
+    let (alpha_col, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("alpha Open Editors row should be visible:\n{screen}"));
+    harness.mouse_right_click(alpha_col, alpha_row).unwrap();
+    harness.render().unwrap();
+    let (open_col, open_row) = harness
+        .find_text_on_screen("Open to Side")
+        .expect("Open Editors context menu should contain Open to Side");
+    harness.mouse_click(open_col, open_row).unwrap();
+    harness.render().unwrap();
+
+    assert_eq!(
+        harness.editor().get_split_count(),
+        2,
+        "Open to Side should create a second split for the selected editor"
+    );
+    let active_split = harness.editor().get_active_split();
+    assert_eq!(
+        harness.editor().get_split_buffer(active_split.into()),
+        Some(alpha_buffer),
+        "Open to Side should focus the selected Open Editors buffer in the new split"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_context_menu_close_saved_keeps_modified_editors() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let root_name = project_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    fs::write(&alpha, "ALPHA-SAVED-EDITOR\n").unwrap();
+    fs::write(&beta, "BETA-MODIFIED-EDITOR\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.open_file(&beta).unwrap();
+    harness.type_text("DIRTY ").unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (alpha_col, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("alpha Open Editors row should be visible:\n{screen}"));
+    harness.mouse_right_click(alpha_col, alpha_row).unwrap();
+    harness.render().unwrap();
+    let (close_saved_col, close_saved_row) = harness
+        .find_text_on_screen("Close Saved")
+        .expect("Open Editors context menu should contain Close Saved");
+    harness
+        .mouse_click(close_saved_col, close_saved_row)
+        .unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "alpha.txt").is_none(),
+        "Close Saved should close saved editors:\n{screen}"
+    );
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "beta.txt").is_some(),
+        "Close Saved should keep modified editors open:\n{screen}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_context_menu_close_saved_is_split_scoped() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(140, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let root_name = project_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    fs::write(&alpha, "ALPHA-LEFT-SPLIT\n").unwrap();
+    fs::write(&beta, "BETA-RIGHT-SPLIT\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    split_vertically(&mut harness);
+    harness.open_file(&beta).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+
+    click_open_editor_context_menu_item(&mut harness, "beta.txt", "Close Saved");
+
+    let screen = harness.screen_to_string();
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "alpha.txt").is_some(),
+        "Close Saved from the right split should not close saved editors from another split:\n{screen}"
+    );
+    assert!(
+        find_between_markers(&screen, "OPEN EDITORS", &root_name, "beta.txt").is_none(),
+        "Close Saved should close saved editors in the selected row's split:\n{screen}"
+    );
+}
+
+#[test]
 fn test_file_explorer_open_editors_separator_click_is_inert() {
     let mut config = Config::default();
     config.file_explorer.open_editors.enabled = true;
@@ -602,6 +1010,8 @@ fn test_file_explorer_open_editors_pane_preserves_tree_row_mouse_targets() {
         !harness.screen_to_string().contains("Duplicate"),
         "right-clicking an Open Editors row should dismiss the tree context menu"
     );
+    harness.render().unwrap();
+    harness.send_key(KeyCode::Esc, KeyModifiers::NONE).unwrap();
     harness.render().unwrap();
 
     let (beta_row, beta_col) = find_explorer_row_cell(&harness, "beta.txt");

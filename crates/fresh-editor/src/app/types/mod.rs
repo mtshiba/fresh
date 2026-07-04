@@ -22,8 +22,8 @@ pub use buffer_meta::{BufferKind, BufferMetadata};
 pub use context_menu::FILE_EXPLORER_CONTEXT_MENU_WIDTH;
 pub use context_menu::NEW_TAB_MENU_WIDTH;
 pub use context_menu::{
-    FileExplorerContextMenu, FileExplorerContextMenuItem, NewTabMenu, NewTabMenuItem,
-    TabContextMenu, TabContextMenuItem,
+    FileExplorerContextMenu, FileExplorerContextMenuItem, FileExplorerContextMenuTarget,
+    NewTabMenu, NewTabMenuItem, TabContextMenu, TabContextMenuItem,
 };
 
 // drag re-exports
