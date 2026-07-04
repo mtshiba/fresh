@@ -123,6 +123,7 @@
   .fileexplorer .fx-row.open-editor .fx-marker{width:12px;flex:0 0 auto;color:var(--accent)}
   .fileexplorer .fx-row.open-editor .fx-detail{color:var(--muted);margin-left:6px;overflow:hidden;text-overflow:ellipsis}
   .fileexplorer .fx-row.open-editor .fx-preview{color:var(--muted);margin-left:4px}
+  .fileexplorer .fx-section-gap{height:1.5em;flex:0 0 auto;margin:0 6px;border-top:1px solid var(--hairline);box-sizing:border-box}
   .fileexplorer .fx-row .fx-chev{width:10px;flex:0 0 auto;color:var(--muted);text-align:center}
   .fileexplorer .fx-row.sel .fx-chev{color:#fff}
   .fileexplorer .fx-row .fx-name{overflow:hidden;text-overflow:ellipsis}
@@ -1447,6 +1448,12 @@ function fileExplorerEl(fe){
         list.appendChild(row);
         openRows++;
       }
+    }
+    const gapRows=fe.openEditorsSectionGapHeight||0;
+    for(let i=0;i<gapRows;i++){
+      const gap=div("fx-section-gap");
+      list.appendChild(gap);
+      openRows++;
     }
   }
   const n=Math.max(0,(fe.viewportHeight ?? fe.rect.h)), start=fe.scrollOffset||0;

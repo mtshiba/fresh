@@ -225,8 +225,8 @@ fn test_file_explorer_open_editors_sections_can_collapse_independently() {
         .unwrap_or_else(|| panic!("root directory row should remain visible:\n{screen}"));
     assert_eq!(
         root_row,
-        open_header_row + 1,
-        "Collapsing Open Editors should hide only its editor rows:\n{screen}"
+        open_header_row + 2,
+        "Collapsing Open Editors should hide its editor rows but keep the section separator:\n{screen}"
     );
     assert!(
         find_after_marker(&screen, &root_name, "beta.txt").is_some(),
@@ -476,6 +476,57 @@ fn test_file_explorer_open_editors_pane_shows_modified_marker_by_default() {
     assert!(
         alpha_line.contains('*'),
         "default show_modified_marker=true should render a dirty marker: {alpha_line:?}"
+    );
+}
+
+#[test]
+fn test_file_explorer_open_editors_separator_click_is_inert() {
+    let mut config = Config::default();
+    config.file_explorer.open_editors.enabled = true;
+    config.file_explorer.open_editors.max_visible = 1;
+    let mut harness = EditorTestHarness::with_temp_project_and_config(120, 40, config).unwrap();
+    let project_root = harness.project_dir().unwrap();
+    let root_name = project_root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let alpha = project_root.join("alpha.txt");
+    let beta = project_root.join("beta.txt");
+    let gamma = project_root.join("gamma.txt");
+    fs::write(&alpha, "ALPHA-VISIBLE-OPEN-EDITOR\n").unwrap();
+    fs::write(&beta, "BETA-HIDDEN-OPEN-EDITOR\n").unwrap();
+    fs::write(&gamma, "GAMMA-ACTIVE-BUFFER\n").unwrap();
+
+    harness.open_file(&alpha).unwrap();
+    harness.open_file(&beta).unwrap();
+    harness.open_file(&gamma).unwrap();
+    harness.editor_mut().toggle_file_explorer();
+    harness.wait_for_file_explorer().unwrap();
+    harness.wait_for_file_explorer_item("gamma.txt").unwrap();
+    harness.render().unwrap();
+
+    let screen = harness.screen_to_string();
+    let (alpha_col, alpha_row) = find_after_marker(&screen, "OPEN EDITORS", "alpha.txt")
+        .unwrap_or_else(|| panic!("visible Open Editors row should be present:\n{screen}"));
+    let (_, root_row) = find_after_marker(&screen, "OPEN EDITORS", &root_name)
+        .unwrap_or_else(|| panic!("file tree root should be present:\n{screen}"));
+    assert_eq!(
+        root_row,
+        alpha_row + 2,
+        "Open Editors should render one separator row before the file tree:\n{screen}"
+    );
+
+    harness.mouse_click(alpha_col, alpha_row + 1).unwrap();
+    harness.render().unwrap();
+    let screen = harness.screen_to_string();
+    assert!(
+        screen.contains("GAMMA-ACTIVE-BUFFER"),
+        "clicking the separator should not switch away from the active buffer:\n{screen}"
+    );
+    assert!(
+        !screen.contains("BETA-HIDDEN-OPEN-EDITOR"),
+        "clicking the separator should not activate a hidden Open Editors entry:\n{screen}"
     );
 }
 

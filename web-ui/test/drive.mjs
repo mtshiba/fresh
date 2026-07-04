@@ -113,6 +113,8 @@ check('NO svg/cells inside the explorer', (await page.locator('.fileexplorer svg
 if ((fx.regions.fileExplorer.openEditors || []).length) {
   check('explorer does not render a redundant FILES section header',
     (await page.locator('.fileexplorer .fx-section-title', { hasText: 'FILES' }).count()) === 0);
+  check('explorer separates Open Editors from the file tree',
+    (await page.locator('.fileexplorer .fx-section-gap').count()) >= 1);
   const firstTreeRowText = await page.locator('.fileexplorer .fx-row:not(.open-editor)').first().textContent();
   check('explorer keeps the original root row under Open Editors',
     !!firstTreeRowText && firstTreeRowText.includes(fx.regions.fileExplorer.title),

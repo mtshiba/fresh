@@ -591,6 +591,7 @@ pub struct FileExplorerView {
     pub title: String,
     pub open_editors_header_visible: bool,
     pub open_editors_collapsed: bool,
+    pub open_editors_section_gap_height: usize,
     pub open_editors: Vec<OpenEditorEntry>,
     pub open_editors_show_modified_marker: bool,
     pub open_editors_show_preview_marker: bool,
@@ -745,6 +746,7 @@ impl Editor {
             open_editors_header_visible: layout.open_editors_header_height > 0,
             open_editors_collapsed: layout.open_editors_header_height > 0
                 && view.open_editors_collapsed(),
+            open_editors_section_gap_height: layout.section_gap_height,
             open_editors,
             open_editors_show_modified_marker: open_editors_config.show_modified_marker,
             open_editors_show_preview_marker: open_editors_config.show_preview_marker,

@@ -1377,7 +1377,7 @@ impl Editor {
                     &self.config.file_explorer,
                     explorer_view.open_editors_collapsed(),
                 );
-                if (relative_row as usize) < layout.open_editors_section_height() {
+                if (relative_row as usize) < layout.open_editors_interactive_height() {
                     if relative_row == 0 {
                         if let Some(explorer) = self.file_explorer_mut().as_mut() {
                             explorer.toggle_open_editors_collapsed();
@@ -1402,7 +1402,7 @@ impl Editor {
                     }
                     return Ok(());
                 }
-                if (relative_row as usize) < layout.tree_top_offset
+                if (relative_row as usize) < layout.open_editors_section_height()
                     || layout.tree_viewport_height == 0
                 {
                     return Ok(());
